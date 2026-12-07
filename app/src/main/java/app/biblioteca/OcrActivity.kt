@@ -52,6 +52,8 @@ class OcrActivity : ComponentActivity() {
     private var capture: ImageCapture? = null
     private var torch = false
     private var busy = false
+    /** Il punto toccato per mettere a fuoco: lo scatto rimette a fuoco lì (altrimenti al centro). */
+    private var touched: androidx.camera.core.MeteringPoint? = null
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -74,6 +76,15 @@ class OcrActivity : ComponentActivity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        // un tocco sulla pagina mette a fuoco lì
+        preview.setOnTouchListener { view, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP) {
+                touched = preview.meteringPointFactory.createPoint(event.x, event.y)
+                focus(touched!!)
+                view.performClick()
+            }
+            true
+        }
         root.addView(preview, FrameLayout.LayoutParams(ui.match, ui.match))
 
         val top = ui.row().apply { setBackgroundColor(0x66000000) }
@@ -88,8 +99,8 @@ class OcrActivity : ComponentActivity() {
         root.addView(top, FrameLayout.LayoutParams(ui.match, ui.wrap, Gravity.TOP))
 
         val panel = ui.column().apply { background = ui.rounded(ui.color(R.color.card), 24) }
-        status = ui.text("Apri il libro alla pagina interna col titolo (il frontespizio), inquadrala tutta e tieni " +
-            "fermo il telefono.", 14f, ui.color(R.color.muted))
+        status = ui.text("Inquadra il frontespizio (la pagina interna col titolo) o la copertina, tutta e dritta. " +
+            "Tocca la scritta per mettere a fuoco e tieni fermo il telefono.", 14f, ui.color(R.color.muted))
         panel.addView(status, ui.lp())
         shoot = ui.button("Scatta e leggi") { take() }
         panel.addView(shoot, ui.lp(top = 12))
@@ -113,11 +124,11 @@ class OcrActivity : ComponentActivity() {
             provider = cameras
             val previewUse = Preview.Builder().build()
             previewUse.setSurfaceProvider(preview.surfaceProvider)
-            // una foto da circa 2 megapixel: basta per leggere il testo ed è veloce
+            // una foto di qualità da circa 8 megapixel: anche le scritte piccole (autore, editore) si leggono bene
             val photo = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                 .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
-                    ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                    ResolutionStrategy(Size(3264, 2448), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
                 ).build())
                 .build()
             capture = photo
@@ -128,10 +139,31 @@ class OcrActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    /** Mette a fuoco (e regola la luce) su un punto; [then] dopo, anche se non ci riesce. */
+    private fun focus(point: androidx.camera.core.MeteringPoint, then: (() -> Unit)? = null) {
+        val control = camera?.cameraControl
+        if (control == null) {
+            then?.invoke()
+            return
+        }
+        val action = androidx.camera.core.FocusMeteringAction.Builder(point)
+            .setAutoCancelDuration(4, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val future = control.startFocusAndMetering(action)
+        if (then != null) future.addListener({ then() }, ContextCompat.getMainExecutor(this))
+    }
+
     private fun take() {
-        val photo = capture ?: return
-        if (busy) return
+        if (capture == null || busy) return
         busy = true
+        status.text = "Metto a fuoco…"
+        // prima la messa a fuoco (dove si è toccato, o al centro), poi la foto
+        val point = touched ?: preview.meteringPointFactory.createPoint(preview.width / 2f, preview.height / 2f)
+        focus(point) { shootNow() }
+    }
+
+    private fun shootNow() {
+        val photo = capture ?: return
         status.text = "Leggo il testo…"
         photo.takePicture(ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {

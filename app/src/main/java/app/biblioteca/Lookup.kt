@@ -90,20 +90,163 @@ object Lookup {
      */
     fun searchTitle(title: String, authors: String): List<Info> {
         val withKey = if (key.isNotEmpty()) "&key=$key" else ""
-        fun search(query: String): List<Info> = parseGoogleList(get(
-            "https://www.googleapis.com/books/v1/volumes?q=${java.net.URLEncoder.encode(query, "UTF-8")}" +
-                "&maxResults=10&printType=books$withKey", androidHeaders))
-        val full = titleQuery(title, authors)
-        var found = search(full)
-        val bare = titleQuery(title, "")
-        if (found.isEmpty() && bare != full) found = search(bare)
-        return found.sortedBy { if (it.language == "italiano") 0 else 1 }
+        val found = mutableListOf<Info>()
+        var answered = false
+        // Google: dalla ricerca più stretta alla più larga, ci si ferma alla prima che trova qualcosa
+        for (query in titleQueries(title, authors)) {
+            try {
+                val list = parseGoogleList(get(
+                    "https://www.googleapis.com/books/v1/volumes?q=${java.net.URLEncoder.encode(query, "UTF-8")}" +
+                        "&maxResults=10&printType=books$withKey", androidHeaders))
+                answered = true
+                if (list.isNotEmpty()) {
+                    found += list
+                    break
+                }
+            } catch (_: Exception) {
+                break
+            }
+        }
+        // Open Library: nessuna quota, e ha molti libri vecchi; serve anche quando Google non risponde
+        if (found.size < 3) {
+            for ((words, author) in openLibraryTries(title, authors)) {
+                try {
+                    val by = if (author != null) "&author=" + java.net.URLEncoder.encode(author, "UTF-8") else ""
+                    val list = parseOpenLibrarySearch(get("https://openlibrary.org/search.json?title=" +
+                        java.net.URLEncoder.encode(words, "UTF-8") + by +
+                        "&limit=10&fields=title,subtitle,author_name,publisher,first_publish_year,cover_i,language"))
+                    answered = true
+                    if (list.isNotEmpty()) {
+                        found += list
+                        break
+                    }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+        }
+        if (!answered) throw java.io.IOException("nessuna risposta")
+        return rank(found, title, authors)
     }
 
-    /** «intitle:il nome della rosa inauthor:eco»: dell'autore basta il cognome (il primo autore, l'ultima parola). */
-    fun titleQuery(title: String, authors: String): String {
-        val surname = authors.split(',', ';').first().trim().split(' ').last().trim().takeIf { it.length > 1 }
-        return "intitle:" + title.trim() + if (surname != null) " inauthor:$surname" else ""
+    /**
+     * Le ricerche su Open Library, che non tollera errori: tutte le parole, poi (se non trova niente) togliendone
+     * una alla volta, così una parola letta male non blocca la ricerca; in fondo senza l'autore. Al più sei.
+     */
+    fun openLibraryTries(title: String, authors: String): List<Pair<String, String?>> {
+        val words = cleanTitle(title).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        val surname = surname(authors)
+        val tries = mutableListOf<Pair<String, String?>>(words.joinToString(" ") to surname)
+        if (words.size >= 3 || (words.size == 2 && surname != null)) {
+            // prima si tolgono le parole lunghe: quelle corte («il», «di») sono lette quasi sempre bene
+            words.indices.sortedByDescending { words[it].length }.forEach { skip ->
+                tries += words.filterIndexed { i, _ -> i != skip }.joinToString(" ") to surname
+            }
+        }
+        if (surname != null) tries += words.joinToString(" ") to null
+        return tries.distinct().take(6)
+    }
+
+    /** Le parole comuni dei titoli, per correggere le lettere che l'OCR confonde («delia» → «della»). */
+    private val common = setOf(
+        "della", "delle", "dello", "degli", "dalla", "dalle", "dallo", "dagli", "nella", "nelle", "nello", "negli",
+        "sulla", "sulle", "sullo", "sugli", "alla", "alle", "allo", "agli", "il", "lo", "la", "le", "gli", "un", "uno",
+        "una", "di", "da", "in", "con", "per", "tra", "fra", "del", "dei", "nel", "nei", "al", "ai", "dal", "dai", "sul",
+        "sui", "the", "of", "and",
+    )
+
+    /** Le lettere che l'OCR scambia fra loro. */
+    private val confusable = setOf("il", "li", "1l", "l1", "1i", "i1", "0o", "o0", "ce", "ec")
+
+    /** Una parola letta con una sola lettera sbagliata, fra quelle che l'OCR confonde, diventa la parola comune. */
+    fun fixWord(word: String): String {
+        val w = word.lowercase()
+        if (w.length < 2 || w in common) return word
+        val match = common.firstOrNull { c ->
+            c.length == w.length && c.indices.count { c[it] != w[it] } == 1 &&
+                c.indices.first { c[it] != w[it] }.let { i -> "${w[i]}${c[i]}" in confusable }
+        } ?: return word
+        return if (word.first().isUpperCase()) match.replaceFirstChar { it.uppercase() } else match
+    }
+
+    /** Il titolo letto, senza punteggiatura e lettere sparse (rumore dell'OCR) e con le parole comuni corrette. */
+    fun cleanTitle(title: String): String =
+        title.map { if (it.isLetterOrDigit() || it == '\'') it else ' ' }.joinToString("")
+            .split(' ').filter { it.length > 1 || it.equals("e", true) || it.equals("a", true) || it.equals("i", true) }
+            .map { fixWord(it) }
+            .take(8).joinToString(" ")
+
+    /** Il cognome del primo autore (l'ultima parola), se c'è. */
+    fun surname(authors: String): String? =
+        authors.split(',', ';').first().trim().split(' ').last().trim().takeIf { it.length > 1 }
+
+    /**
+     * Le ricerche da provare: titolo e cognome come campi precisi, poi le stesse parole libere (tollerano una
+     * parola letta male), poi il solo titolo.
+     */
+    fun titleQueries(title: String, authors: String): List<String> {
+        val words = cleanTitle(title)
+        if (words.isEmpty()) return emptyList()
+        val surname = surname(authors)
+        return listOfNotNull(
+            "intitle:$words" + if (surname != null) " inauthor:$surname" else "",
+            if (surname != null) "$words $surname" else null,
+            words,
+        ).distinct()
+    }
+
+    private val openLanguages = mapOf("ita" to "italiano", "eng" to "inglese", "fre" to "francese", "ger" to "tedesco",
+        "spa" to "spagnolo", "lat" to "latino")
+
+    /** La ricerca di Open Library (search.json): titolo, autori, un editore, anno della prima edizione, copertina. */
+    fun parseOpenLibrarySearch(json: String): List<Info> {
+        val docs = JSONObject(json).optJSONArray("docs") ?: return emptyList()
+        return (0 until docs.length()).mapNotNull { i ->
+            val d = docs.optJSONObject(i) ?: return@mapNotNull null
+            val title = listOf(d.optString("title").trim(), d.optString("subtitle").trim()).filter { it.isNotEmpty() }.joinToString(". ")
+            if (title.isEmpty()) return@mapNotNull null
+            val langs = strings(d.optJSONArray("language"))
+            val cover = d.optInt("cover_i", 0)
+            Info(
+                title = title,
+                authors = strings(d.optJSONArray("author_name")).take(3).joinToString(", "),
+                publisher = strings(d.optJSONArray("publisher")).firstOrNull() ?: "",
+                year = d.optInt("first_publish_year", 0).takeIf { it > 0 }?.toString() ?: "",
+                language = if ("ita" in langs) "italiano" else langs.firstOrNull()?.let { openLanguages[it] ?: it } ?: "",
+                cover = if (cover > 0) "https://covers.openlibrary.org/b/id/$cover-M.jpg" else "",
+                source = OPEN_LIBRARY,
+            )
+        }
+    }
+
+    /** Quanto due testi si somigliano (0…1), a gruppi di tre lettere: regge le lettere lette male dall'OCR. */
+    fun similarity(a: String, b: String): Double {
+        fun grams(s: String): Set<String> {
+            val t = " " + Text.norm(s).map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
+                .split(' ').filter { it.isNotEmpty() }.joinToString(" ") + " "
+            return if (t.length < 3) emptySet() else (0..t.length - 3).map { t.substring(it, it + 3) }.toSet()
+        }
+        val x = grams(a)
+        val y = grams(b)
+        if (x.isEmpty() || y.isEmpty()) return 0.0
+        return 2.0 * x.intersect(y).size / (x.size + y.size)
+    }
+
+    /**
+     * I risultati in ordine: prima quelli col titolo (e l'autore) più simili a quelli letti, un piccolo vantaggio a
+     * quelli in italiano. Via i doppioni e, se ce ne sono di somiglianti, quelli che non c'entrano.
+     */
+    fun rank(found: List<Info>, title: String, authors: String): List<Info> {
+        fun score(i: Info): Double {
+            val t = maxOf(similarity(title, i.title), similarity(title, i.title.substringBefore(". ")))
+            val a = if (authors.isNotBlank() && i.authors.isNotBlank()) similarity(authors, i.authors) else 0.0
+            return 2 * t + a + if (i.language == "italiano") 0.3 else 0.0
+        }
+        val unique = found.distinctBy { Text.norm(it.title) + "|" + Text.norm(it.authors) + "|" + it.publisher + "|" + it.year }
+        val scored = unique.map { it to score(it) }.sortedByDescending { it.second }
+        val good = scored.filter { it.second >= 0.6 }
+        return (good.ifEmpty { scored }).map { it.first }.take(12)
     }
 
     /** Tutti i volumi di una risposta di Google Books. */

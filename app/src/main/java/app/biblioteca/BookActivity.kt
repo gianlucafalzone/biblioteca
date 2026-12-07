@@ -334,16 +334,16 @@ class BookActivity : Activity() {
     private fun searchByTitle() {
         val title = value("title")
         val authors = value("authors")
-        Toast.makeText(this, "Cerco «$title» su Google Books…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Cerco «$title» su Google Books e Open Library…", Toast.LENGTH_SHORT).show()
         io.execute {
             val found = runCatching { Lookup.searchTitle(title, authors) }.getOrNull()
             runOnUiThread {
                 when {
                     isFinishing -> {}
-                    found == null -> Toast.makeText(this, "Google non risponde (rete o quota di oggi finita): " +
-                        "restano i dati della foto", Toast.LENGTH_LONG).show()
-                    found.isEmpty() -> Toast.makeText(this, "Su Google Books non c'è: restano i dati della foto",
+                    found == null -> Toast.makeText(this, "Nessuna risposta: controlla la rete. Restano i dati della foto",
                         Toast.LENGTH_LONG).show()
+                    found.isEmpty() -> Toast.makeText(this, "Non trovato: correggi il titolo e tocca «Cerca i dati " +
+                        "online», o tieni i dati della foto", Toast.LENGTH_LONG).show()
                     else -> chooseFound(found)
                 }
             }
@@ -382,7 +382,7 @@ class BookActivity : Activity() {
             box.addView(row, ui.lp())
         }
         dialog = AlertDialog.Builder(this)
-            .setTitle("Trovati su Google Books")
+            .setTitle("Libri trovati")
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton("Nessuno di questi", null)
             .show()
@@ -408,7 +408,7 @@ class BookActivity : Activity() {
                     publisher = current.publisher.ifBlank { full.publisher },
                     year = current.year.ifBlank { full.year },
                     pages = current.pages.ifBlank { if (mine) "" else full.pages },
-                    source = "Google Books (per titolo)",
+                    source = full.source.substringBefore(" ·") + " (per titolo)",
                 )
                 fill(book)
                 Covers.show(cover, book.cover)

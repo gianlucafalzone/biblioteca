@@ -283,6 +283,35 @@ class TitlePageTest {
     }
 
     @Test
+    fun skipsRolesAndFindsKnownPublisher() {
+        // collana in alto, traduttore e illustratore sotto: non sono né autore né editore
+        val guess = TitlePage.guess(listOf(
+            line("OSCAR MONDADORI", 50, 20),
+            line("Jules Verne", 150, 30),
+            line("Ventimila leghe", 300, 70),
+            line("sotto i mari", 380, 68),
+            line("Traduzione di Mario Rossi", 520, 18),
+            line("Illustrazioni di Anna Bianchi", 560, 18),
+            line("Arnoldo Mondadori Editore", 900, 22),
+        ))
+        assertEquals("Ventimila leghe sotto i mari", guess.title)
+        assertEquals("Jules Verne", guess.authors)
+        assertEquals("Arnoldo Mondadori Editore", guess.publisher)
+    }
+
+    @Test
+    fun wordsInsideTitlesAreNotPublishers() {
+        assertFalse(TitlePage.isPublisher("Piccoli brividi"))
+        assertFalse(TitlePage.isPublisher("Storia di un burattino"))
+        assertTrue(TitlePage.isPublisher("BUR"))
+        assertTrue(TitlePage.isPublisher("Edizioni EL"))
+        assertTrue(TitlePage.looksLikeName("EDMONDO DE AMICIS"))
+        assertTrue(TitlePage.looksLikeName("di Italo Calvino"))
+        assertFalse(TitlePage.looksLikeName("il giro del mondo in 80 giorni"))
+        assertFalse(TitlePage.looksLikeName("Romanzo"))
+    }
+
+    @Test
     fun names() {
         assertEquals("Gabriele D'Annunzio", TitlePage.names("GABRIELE D'ANNUNZIO"))
         assertEquals("Mondadori", TitlePage.names("MONDADORI"))
@@ -304,10 +333,46 @@ class WaitsForGoogleTest {
 
 class TitleSearchTest {
     @Test
-    fun query() {
-        assertEquals("intitle:Il nome della rosa inauthor:Eco", Lookup.titleQuery(" Il nome della rosa ", "Umberto Eco"))
-        assertEquals("intitle:Cuore inauthor:Amicis", Lookup.titleQuery("Cuore", "Edmondo De Amicis, Altro"))
-        assertEquals("intitle:Cuore", Lookup.titleQuery("Cuore", ""))
+    fun queries() {
+        assertEquals(listOf("intitle:Il nome della rosa inauthor:Eco", "Il nome della rosa Eco", "Il nome della rosa"),
+            Lookup.titleQueries(" Il nome della rosa ", "Umberto Eco"))
+        assertEquals("intitle:Cuore inauthor:Amicis", Lookup.titleQueries("Cuore", "Edmondo De Amicis, Altro")[0])
+        assertEquals(listOf("intitle:Cuore", "Cuore"), Lookup.titleQueries("Cuore", ""))
+        // il rumore dell'OCR (punteggiatura, lettere sparse) si toglie
+        assertEquals("Il nome della rosa", Lookup.cleanTitle("Il nome , della . rosa ~ x"))
+        assertTrue(Lookup.titleQueries("", "Eco").isEmpty())
+    }
+
+    @Test
+    fun openLibrarySearch() {
+        val json = """{"numFound":2,"docs":[
+            {"title":"Le avventure di Pinocchio","author_name":["Carlo Collodi"],"publisher":["Salani","Giunti"],
+             "first_publish_year":1883,"cover_i":123,"language":["ita","eng"]},
+            {"title":"Pinocchio","author_name":["C. Collodi"]}]}"""
+        val found = Lookup.parseOpenLibrarySearch(json)
+        assertEquals(2, found.size)
+        assertEquals("Salani", found[0].publisher)
+        assertEquals("1883", found[0].year)
+        assertEquals("italiano", found[0].language)
+        assertEquals("https://covers.openlibrary.org/b/id/123-M.jpg", found[0].cover)
+        assertEquals("", found[1].cover)
+    }
+
+    @Test
+    fun ranking() {
+        // un titolo letto con due lettere sbagliate somiglia ancora a quello vero
+        assertTrue(Lookup.similarity("Il nome delia rosa", "Il nome della rosa") > 0.7)
+        assertTrue(Lookup.similarity("Il nome della rosa", "Guerra e pace") < 0.2)
+        val found = listOf(
+            Lookup.Info(title = "Guerra e pace", authors = "Tolstoj", language = "italiano"),
+            Lookup.Info(title = "The Name of the Rose", authors = "Umberto Eco", language = "inglese"),
+            Lookup.Info(title = "Il nome della rosa", authors = "Umberto Eco", publisher = "Bompiani", language = "italiano"),
+            Lookup.Info(title = "Il nome della rosa", authors = "Umberto Eco", publisher = "Bompiani", language = "italiano"),
+        )
+        val ranked = Lookup.rank(found, "Il nome delia rosa", "Umberto Eco")
+        assertEquals("Il nome della rosa", ranked[0].title)
+        // il doppione e il libro che non c'entra spariscono; l'edizione inglese resta (stesso autore), dopo
+        assertEquals(listOf("Il nome della rosa", "The Name of the Rose"), ranked.map { it.title })
     }
 
     @Test
@@ -322,5 +387,29 @@ class TitleSearchTest {
         assertEquals("Bompiani", found[0].publisher)
         assertEquals(listOf("Fiction"), found[0].categories)
         assertTrue(Lookup.parseGoogleList("""{"totalItems":0}""").isEmpty())
+    }
+}
+
+class OcrToleranceTest {
+    @Test
+    fun fixesCommonWords() {
+        assertEquals("della", Lookup.fixWord("delia"))
+        assertEquals("la", Lookup.fixWord("1a"))
+        assertEquals("nel", Lookup.fixWord("ne1"))
+        // «nome» non diventa «come»: n e c non si confondono
+        assertEquals("nome", Lookup.fixWord("nome"))
+        assertEquals("rosa", Lookup.fixWord("rosa"))
+        assertEquals("Il nome della rosa", Lookup.cleanTitle("Il nome delia rosa"))
+    }
+
+    @Test
+    fun openLibraryTries() {
+        val tries = Lookup.openLibraryTries("Ventimila leghe sotto mari", "Jules Verne")
+        assertEquals("Ventimila leghe sotto mari" to "Verne", tries[0])
+        // poi una parola in meno alla volta, le lunghe per prime
+        assertEquals("leghe sotto mari" to "Verne", tries[1])
+        assertEquals(6, tries.size)
+        assertEquals(listOf("Cuore" to null), Lookup.openLibraryTries("Cuore", ""))
+        assertEquals("Cuore" to null, Lookup.openLibraryTries("Cuore", "De Amicis").last())
     }
 }
