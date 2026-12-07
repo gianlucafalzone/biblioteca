@@ -14,6 +14,8 @@ object Lookup {
         val title: String = "", val authors: String = "", val publisher: String = "", val year: String = "",
         val pages: String = "", val language: String = "", val subjects: String = "", val description: String = "",
         val cover: String = "", val source: String = "",
+        /** Il volume su Google (per chiederne la scheda completa) e le sue categorie in inglese, così come arrivano. */
+        val ref: String = "", val categories: List<String> = emptyList(),
     )
 
     /**
@@ -37,6 +39,22 @@ object Lookup {
             reached = true
         } catch (_: Exception) {
         }
+        // un romanzo: il genere preciso (e spesso una trama più completa) è solo nella scheda del volume
+        val found = google
+        if (found != null && found.ref.isNotEmpty() && Genres.needsDetail(found.categories)) {
+            try {
+                val withKey = if (key.isNotEmpty()) "?key=$key" else ""
+                val detail = parseGoogleVolume(get("https://www.googleapis.com/books/v1/volumes/${found.ref}$withKey", androidHeaders))
+                if (detail != null) {
+                    google = found.copy(
+                        subjects = detail.subjects.ifBlank { found.subjects },
+                        description = detail.description.ifBlank { found.description },
+                        cover = found.cover.ifBlank { detail.cover },
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
         if (google == null || google.cover.isEmpty() || google.publisher.isEmpty() || google.year.isEmpty()) {
             try {
                 open = parseOpenLibrary(get("https://openlibrary.org/api/books?bibkeys=ISBN:$isbn&format=json&jscmd=data"), isbn)
@@ -51,7 +69,8 @@ object Lookup {
     fun merge(first: Info?, second: Info?): Info? {
         if (first == null) return second
         if (second == null) return first
-        val merged = Info(
+        val merged = first.copy(
+            source = "",
             title = first.title.ifBlank { second.title }, authors = first.authors.ifBlank { second.authors },
             publisher = first.publisher.ifBlank { second.publisher }, year = first.year.ifBlank { second.year },
             pages = first.pages.ifBlank { second.pages }, language = first.language.ifBlank { second.language },
@@ -83,15 +102,23 @@ object Lookup {
         val isbn10 = Isbn.to10(isbn)
         var chosen: JSONObject? = null
         for (i in 0 until items.length()) {
-            val volume = items.optJSONObject(i)?.optJSONObject("volumeInfo") ?: continue
+            val item = items.optJSONObject(i) ?: continue
+            val volume = item.optJSONObject("volumeInfo") ?: continue
             val ids = strings(volume.optJSONArray("industryIdentifiers"), "identifier")
             if (ids.any { it == isbn || it == isbn10 }) {
-                chosen = volume
+                chosen = item
                 break
             }
-            if (chosen == null && ids.isEmpty()) chosen = volume
+            if (chosen == null && ids.isEmpty()) chosen = item
         }
-        val v = chosen ?: return null
+        return chosen?.let { volume(it) }
+    }
+
+    /** La scheda completa di un volume (volumes/ID): qui le categorie sono intere («Fiction / Fantasy / Epic»). */
+    fun parseGoogleVolume(json: String): Info? = volume(JSONObject(json))
+
+    private fun volume(item: JSONObject): Info? {
+        val v = item.optJSONObject("volumeInfo") ?: return null
         val title = listOf(v.optString("title").trim(), v.optString("subtitle").trim()).filter { it.isNotEmpty() }.joinToString(". ")
         if (title.isEmpty()) return null
         val links = v.optJSONObject("imageLinks")
@@ -99,6 +126,7 @@ object Lookup {
             .replace("http://", "https://").replace("&edge=curl", "")
         val pages = v.optInt("pageCount", 0)
         val lang = v.optString("language").trim()
+        val categories = strings(v.optJSONArray("categories"))
         return Info(
             title = title,
             authors = strings(v.optJSONArray("authors")).joinToString(", "),
@@ -106,10 +134,12 @@ object Lookup {
             year = year.find(v.optString("publishedDate"))?.value ?: "",
             pages = if (pages > 0) pages.toString() else "",
             language = languages[lang] ?: lang,
-            subjects = strings(v.optJSONArray("categories")).joinToString(", "),
-            description = v.optString("description").trim(),
+            subjects = Genres.fromCategories(categories),
+            description = Genres.synopsis(v.optString("description")),
             cover = cover,
             source = "Google Books",
+            ref = item.optString("id"),
+            categories = categories,
         )
     }
 

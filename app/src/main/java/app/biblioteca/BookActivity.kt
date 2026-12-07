@@ -166,13 +166,20 @@ class BookActivity : Activity() {
         }
         add("title", "Titolo", book.title)
         add("authors", "Autori", book.authors)
+        add("subjects", "Genere (tocca per scegliere)", book.subjects)
+        fields["subjects"]?.apply {
+            // il genere si sceglie dall'elenco, così il catalogo resta uniforme
+            isFocusable = false
+            isCursorVisible = false
+            hint = "Narrativa, Giallo, Fantasy…"
+            setOnClickListener { chooseGenre() }
+        }
+        add("description", "Trama", book.description, multiline = true)
         add("publisher", "Editore", book.publisher)
         add("year", "Anno", book.year, number = true)
         add("isbn", "ISBN", book.isbn, number = true)
         add("pages", "Pagine", book.pages, number = true)
         add("language", "Lingua", book.language)
-        add("subjects", "Argomenti", book.subjects)
-        add("description", "Descrizione", book.description, multiline = true)
         add("notes", "Note", book.notes, multiline = true)
         card.addView(View(this), ui.lp(height = ui.dp(8)))
 
@@ -244,6 +251,35 @@ class BookActivity : Activity() {
             showCopies()
             dialog.dismiss()
         }
+    }
+
+    /** L'elenco dei generi (se ne possono scegliere più d'uno), più quelli scritti a mano già presenti. */
+    private fun chooseGenre() {
+        val field = fields["subjects"] ?: return
+        val current = field.text.toString().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val names = (Genres.all + current.filter { it !in Genres.all }).toTypedArray()
+        val checked = BooleanArray(names.size) { names[it] in current }
+        AlertDialog.Builder(this)
+            .setTitle("Genere")
+            .setMultiChoiceItems(names, checked) { _, which, on -> checked[which] = on }
+            .setPositiveButton("OK") { _, _ ->
+                field.setText(names.filterIndexed { i, _ -> checked[i] }.joinToString(", "))
+            }
+            .setNeutralButton("Scrivine un altro") { _, _ ->
+                val box = ui.column().apply { setPadding(ui.dp(24), 0, ui.dp(24), 0) }
+                val other = ui.field(box, "Genere", "")
+                AlertDialog.Builder(this)
+                    .setTitle("Un altro genere")
+                    .setView(box)
+                    .setPositiveButton("Aggiungi") { _, _ ->
+                        val chosen = names.filterIndexed { i, _ -> checked[i] } + other.text.toString().trim()
+                        field.setText(chosen.filter { it.isNotEmpty() }.distinct().joinToString(", "))
+                    }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     private fun value(key: String) = fields[key]?.text?.toString()?.trim() ?: ""

@@ -144,6 +144,9 @@ class LookupTest {
         assertEquals("2016", info.year)
         assertEquals("173", info.pages)
         assertEquals("italiano", info.language)
+        // la ricerca per ISBN dà solo «Fiction»: per ora Narrativa, poi la scheda del volume dice di più
+        assertEquals("Narrativa", info.subjects)
+        assertEquals("Marco Polo racconta.", info.description)
         assertEquals("https://books.google.com/books/content?id=x&printsec=frontcover&img=1&zoom=1", info.cover)
         assertNull(Lookup.parseGoogle("""{"totalItems":0}""", "9780306406157"))
     }
@@ -190,5 +193,58 @@ class ReleaseTest {
         assertTrue(Release.newer("1.12", "1.9"))
         assertFalse(Release.newer("1.9", "1.9"))
         assertFalse(Release.newer("1.8", "1.10"))
+    }
+}
+
+class GenresTest {
+    @Test
+    fun fromGoogleCategories() {
+        assertEquals("Narrativa", Genres.fromCategories(listOf("Fiction")))
+        assertEquals("Giallo", Genres.fromCategories(listOf("Fiction / Mystery & Detective / General")))
+        assertEquals("Thriller", Genres.fromCategories(listOf("Fiction / Thrillers / Crime")))
+        assertEquals("Fantascienza", Genres.fromCategories(listOf("Fiction / Science Fiction / Action & Adventure")))
+        assertEquals("Fantasy, Ragazzi", Genres.fromCategories(listOf("Juvenile Fiction / Fantasy & Magic")))
+        assertEquals("Horror, Young adult", Genres.fromCategories(listOf("Young Adult Fiction / Horror")))
+        assertEquals("Rosa", Genres.fromCategories(listOf("Fiction / Romance / Historical / General")))
+        // «Narrativa» sparisce se c'è un genere più preciso
+        assertEquals("Fantasy", Genres.fromCategories(listOf("Fiction / General", "Fiction / Fantasy / Epic")))
+        assertEquals("Storia", Genres.fromCategories(listOf("History")))
+        assertEquals("Scienze, Ragazzi", Genres.fromCategories(listOf("Juvenile Nonfiction / Science & Nature / General")))
+        assertEquals("", Genres.fromCategories(listOf("Something Else")))
+        assertEquals("", Genres.fromCategories(emptyList()))
+    }
+
+    @Test
+    fun detailOnlyForNovels() {
+        assertTrue(Genres.needsDetail(listOf("Fiction")))
+        assertTrue(Genres.needsDetail(listOf("Juvenile Fiction")))
+        assertTrue(Genres.needsDetail(emptyList()))
+        assertFalse(Genres.needsDetail(listOf("History")))
+        assertFalse(Genres.needsDetail(listOf("Fiction / Fantasy / Epic")))
+    }
+
+    @Test
+    fun synopsis() {
+        assertEquals("Un <b>giallo</b> & altro: \"bello\".",
+            Genres.synopsis("<p>Un &lt;b&gt;giallo&lt;/b&gt; &amp; altro: &quot;bello&quot;.</p>"))
+        assertEquals("Prima riga.\nSeconda riga, è così.", Genres.synopsis("<p>Prima  riga.</p><p><i>Seconda</i> riga, &#232; così.</p>"))
+        val long = "Frase uno è breve. " + "Parole ".repeat(30) + "fine. " + "Altro ".repeat(200)
+        val short = Genres.synopsis(long, max = 300)
+        assertTrue(short.length <= 300)
+        assertTrue(short.endsWith("fine."))
+        // senza punti: si taglia a una parola intera con i puntini
+        val words = Genres.synopsis("parola ".repeat(200), max = 100)
+        assertTrue(words.endsWith("parola…"))
+    }
+
+    @Test
+    fun googleVolumeDetail() {
+        val json = """{"id":"abc123","volumeInfo":{"title":"Il segreto","authors":["A"],
+            "categories":["Fiction / Mystery & Detective / Traditional","Fiction / Historical / General"],
+            "description":"<p>Una <b>indagine</b> nella Firenze del Trecento.</p>"}}"""
+        val info = Lookup.parseGoogleVolume(json)!!
+        assertEquals("Giallo, Romanzo storico", info.subjects)
+        assertEquals("Una indagine nella Firenze del Trecento.", info.description)
+        assertEquals("abc123", info.ref)
     }
 }

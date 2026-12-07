@@ -9,6 +9,8 @@ collocazione.
 - **Scansione** del codice a barre (ISBN-13) con la fotocamera, sul telefono e senza rete (ML Kit). Si può anche
   scrivere l'ISBN a mano, a 10 o 13 cifre.
 - **Dati del libro** da Google Books, con Open Library come riserva. Se non si trova niente, si compila a mano.
+- **Genere** in italiano (Narrativa, Giallo, Fantasy, Horror, Ragazzi…), tradotto dalle categorie di Google o scelto
+  da un elenco, e **trama** breve, presa dalla descrizione dell'editore e accorciata a qualche frase.
 - **Raffica**: per catalogare uno scaffale intero. Ogni libro nuovo si salva subito con il prossimo numero di
   inventario e la collocazione scritta in basso. Se manca la rete, il libro resta «da completare» e si completa poi
   dal menu.
@@ -47,7 +49,9 @@ Senza la chiave di firma l'app si costruisce lo stesso, con una firma di prova, 
 si installano solo se firmati con la stessa chiave: non perderla.
 
 Senza `GOOGLE_BOOKS_KEY` le richieste a Google Books sono anonime e finiscono spesso nel limite comune a tutti, quindi
-l'app usa quasi solo Open Library, che ha meno dati sui libri italiani. Per creare la chiave, nella Google Cloud
+l'app usa quasi solo Open Library, che ha meno dati sui libri italiani. La quota gratuita è di 1.000 ricerche al giorno e si
+azzera alle 9:00 italiane. Un romanzo ne usa due: la ricerca per ISBN dà solo «Fiction», e il genere preciso è
+nella scheda completa del volume. Per creare la chiave, nella Google Cloud
 Console:
 
 1. crea un progetto;
