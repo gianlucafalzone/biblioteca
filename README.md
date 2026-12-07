@@ -1,0 +1,56 @@
+# Biblioteca
+
+App Android per catalogare la biblioteca scolastica: si inquadra il codice a barre sul retro del libro, l'app legge
+l'ISBN e cerca titolo, autori, editore, anno e copertina. Ogni copia ha il suo numero di inventario e la sua
+collocazione.
+
+## Cosa fa
+
+- **Scansione** del codice a barre (ISBN-13) con la fotocamera, sul telefono e senza rete (ML Kit). Si può anche
+  scrivere l'ISBN a mano, a 10 o 13 cifre.
+- **Dati del libro** da Google Books, con Open Library come riserva. Se non si trova niente, si compila a mano.
+- **Raffica**: per catalogare uno scaffale intero. Ogni libro nuovo si salva subito con il prossimo numero di
+  inventario e la collocazione scritta in basso. Se manca la rete, il libro resta «da completare» e si completa poi
+  dal menu.
+- **Già in catalogo**: se il libro c'è già, l'app propone di aggiungere un'altra copia.
+- **Catalogo** con ricerca per titolo, autore, editore, ISBN, numero di inventario e collocazione. I titoli sono in
+  ordine senza l'articolo («Il nome della rosa» va sotto la N).
+- **Esportazione in CSV** per Excel, che serve anche come copia di sicurezza. **Importazione** da un CSV esportato
+  dall'app o da un registro già fatto in Excel: le colonne si riconoscono dal nome.
+
+Per ora il catalogo vive sul telefono. La sincronizzazione fra più telefoni (Firebase) arriverà dopo: ogni scheda
+ha già un identificativo unico, la data dell'ultima modifica e il segno di cancellazione che serviranno a
+sincronizzarla. Nel frattempo, se più telefoni catalogano insieme:
+
+1. date a ciascuno un punto di partenza diverso per l'inventario (menu › Numerazione: 1, 5001, 10001…);
+2. dividetevi gli scaffali;
+3. unite il lavoro esportando da un telefono e importando sull'altro.
+
+## Installazione
+
+L'ultima versione si scarica da <https://github.com/gianlucafalzone/biblioteca/releases/latest>, file
+`biblioteca.apk`. La prima volta Android chiede di permettere l'installazione dal browser. Poi gli aggiornamenti si
+installano dall'app stessa.
+
+## Come si costruisce
+
+GitHub Actions costruisce e prova l'app a ogni modifica ([.github/workflows/android.yml](.github/workflows/android.yml)).
+Su `main` la pubblica come release. Segreti del repository (Settings › Secrets and variables › Actions):
+
+| Segreto | Cosa |
+|---|---|
+| `ANDROID_KEYSTORE` | la chiave di firma della sola Biblioteca, `biblioteca.p12` in base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | la sua password |
+| `GOOGLE_BOOKS_KEY` | facoltativa: la chiave API di Google Books |
+
+Senza la chiave di firma l'app si costruisce lo stesso, con una firma di prova, ma non si pubblica. Gli aggiornamenti
+si installano solo se firmati con la stessa chiave: non perderla.
+
+Senza `GOOGLE_BOOKS_KEY` le richieste a Google Books sono anonime e finiscono spesso nel limite comune a tutti, quindi
+l'app usa quasi solo Open Library, che ha meno dati sui libri italiani. Per creare la chiave, nella Google Cloud
+Console:
+
+1. crea un progetto;
+2. abilita «Books API»;
+3. in Credenziali crea una «Chiave API» e limitala alla Books API e alle app Android, con pacchetto `app.biblioteca`
+   e impronta SHA-1 `DA:0C:B1:8D:E1:60:EA:45:C2:E3:DD:1D:74:62:27:E1:F7:C9:19:38`.

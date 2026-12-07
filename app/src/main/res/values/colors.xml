@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- i colori della Biblioteca; il tema scuro in values-night -->
+<resources>
+    <color name="bg">#F4F5F2</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#1C211E</color>
+    <color name="muted">#68716B</color>
+    <color name="line">#E2E6E1</color>
+    <color name="ripple">#1F2F6B4F</color>
+    <color name="accent">#E0A458</color>
+    <color name="accent_text">#2F6B4F</color>
+    <color name="selected">#E3EFE8</color>
+    <color name="warn">#B45309</color>
+    <color name="error">#C2410C</color>
+    <color name="ok">#15803D</color>
+    <!-- l'intestazione: verde biblioteca -->
+    <color name="header_start">#12372A</color>
+    <color name="header_end">#2F6B4F</color>
+    <color name="on_header">#FFFFFF</color>
+    <color name="on_header_muted">#C9DDD2</color>
+    <color name="on_header_chip">#2EFFFFFF</color>
+    <color name="cover_bg">#DCE3DE</color>
+    <color name="icon_bg">#12372A</color>
+</resources>

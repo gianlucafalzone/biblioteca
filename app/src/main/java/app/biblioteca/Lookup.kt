@@ -1,0 +1,148 @@
+package app.biblioteca
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * I dati di un libro dal suo ISBN: prima Google Books (copre bene anche i libri italiani), poi Open Library per
+ * quello che manca (spesso la copertina o l'editore). Tutti e due gratuiti e senza chiave.
+ */
+object Lookup {
+    data class Info(
+        val title: String = "", val authors: String = "", val publisher: String = "", val year: String = "",
+        val pages: String = "", val language: String = "", val subjects: String = "", val description: String = "",
+        val cover: String = "", val source: String = "",
+    )
+
+    /**
+     * La chiave di Google Books (dal segreto GOOGLE_BOOKS_KEY su GitHub): senza, le richieste anonime finiscono spesso
+     * nel limite comune a tutti e si usa solo Open Library. [androidHeaders] dicono a Google che chiede questa app,
+     * se la chiave è limitata all'app (Setup).
+     */
+    @Volatile var key: String = ""
+    @Volatile var androidHeaders: Map<String, String> = emptyMap()
+
+    /** [info] null: non trovato; [offline]: nessuno dei due servizi ha risposto (rete assente o limite raggiunto). */
+    class Result(val info: Info?, val offline: Boolean)
+
+    fun find(isbn: String): Result {
+        var reached = false
+        var google: Info? = null
+        var open: Info? = null
+        try {
+            val withKey = if (key.isNotEmpty()) "&key=$key" else ""
+            google = parseGoogle(get("https://www.googleapis.com/books/v1/volumes?q=isbn:$isbn$withKey", androidHeaders), isbn)
+            reached = true
+        } catch (_: Exception) {
+        }
+        if (google == null || google.cover.isEmpty() || google.publisher.isEmpty() || google.year.isEmpty()) {
+            try {
+                open = parseOpenLibrary(get("https://openlibrary.org/api/books?bibkeys=ISBN:$isbn&format=json&jscmd=data"), isbn)
+                reached = true
+            } catch (_: Exception) {
+            }
+        }
+        return Result(merge(google, open), offline = !reached)
+    }
+
+    /** Google prima, Open Library per i campi vuoti. */
+    fun merge(first: Info?, second: Info?): Info? {
+        if (first == null) return second
+        if (second == null) return first
+        val merged = Info(
+            title = first.title.ifBlank { second.title }, authors = first.authors.ifBlank { second.authors },
+            publisher = first.publisher.ifBlank { second.publisher }, year = first.year.ifBlank { second.year },
+            pages = first.pages.ifBlank { second.pages }, language = first.language.ifBlank { second.language },
+            subjects = first.subjects.ifBlank { second.subjects },
+            description = first.description.ifBlank { second.description }, cover = first.cover.ifBlank { second.cover },
+        )
+        val both = merged != first.copy(source = "")
+        return merged.copy(source = if (both) "${first.source} + ${second.source}" else first.source)
+    }
+
+    private val year = Regex("\\b(1[4-9]\\d\\d|20\\d\\d)\\b")
+
+    private val languages = mapOf(
+        "it" to "italiano", "en" to "inglese", "fr" to "francese", "de" to "tedesco", "es" to "spagnolo",
+        "pt" to "portoghese", "la" to "latino", "el" to "greco",
+    )
+
+    private fun strings(array: JSONArray?, key: String? = null): List<String> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            val v = if (key == null) array.optString(i) else array.optJSONObject(i)?.optString(key)
+            v?.trim()?.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /** La risposta di Google Books (volumes?q=isbn:…): il volume che ha proprio quell'ISBN, o il primo. */
+    fun parseGoogle(json: String, isbn: String): Info? {
+        val items = JSONObject(json).optJSONArray("items") ?: return null
+        val isbn10 = Isbn.to10(isbn)
+        var chosen: JSONObject? = null
+        for (i in 0 until items.length()) {
+            val volume = items.optJSONObject(i)?.optJSONObject("volumeInfo") ?: continue
+            val ids = strings(volume.optJSONArray("industryIdentifiers"), "identifier")
+            if (ids.any { it == isbn || it == isbn10 }) {
+                chosen = volume
+                break
+            }
+            if (chosen == null && ids.isEmpty()) chosen = volume
+        }
+        val v = chosen ?: return null
+        val title = listOf(v.optString("title").trim(), v.optString("subtitle").trim()).filter { it.isNotEmpty() }.joinToString(". ")
+        if (title.isEmpty()) return null
+        val links = v.optJSONObject("imageLinks")
+        val cover = (links?.optString("thumbnail")?.takeIf { it.isNotEmpty() } ?: links?.optString("smallThumbnail") ?: "")
+            .replace("http://", "https://").replace("&edge=curl", "")
+        val pages = v.optInt("pageCount", 0)
+        val lang = v.optString("language").trim()
+        return Info(
+            title = title,
+            authors = strings(v.optJSONArray("authors")).joinToString(", "),
+            publisher = v.optString("publisher").trim(),
+            year = year.find(v.optString("publishedDate"))?.value ?: "",
+            pages = if (pages > 0) pages.toString() else "",
+            language = languages[lang] ?: lang,
+            subjects = strings(v.optJSONArray("categories")).joinToString(", "),
+            description = v.optString("description").trim(),
+            cover = cover,
+            source = "Google Books",
+        )
+    }
+
+    /** La risposta di Open Library (api/books?bibkeys=ISBN:…&jscmd=data). */
+    fun parseOpenLibrary(json: String, isbn: String): Info? {
+        val book = JSONObject(json).optJSONObject("ISBN:$isbn") ?: return null
+        val title = listOf(book.optString("title").trim(), book.optString("subtitle").trim()).filter { it.isNotEmpty() }.joinToString(". ")
+        if (title.isEmpty()) return null
+        val pages = book.optInt("number_of_pages", 0)
+        val cover = book.optJSONObject("cover")
+        return Info(
+            title = title,
+            authors = strings(book.optJSONArray("authors"), "name").joinToString(", "),
+            publisher = strings(book.optJSONArray("publishers"), "name").joinToString(", "),
+            year = year.find(book.optString("publish_date"))?.value ?: "",
+            pages = if (pages > 0) pages.toString() else "",
+            cover = cover?.optString("medium")?.takeIf { it.isNotEmpty() } ?: cover?.optString("small") ?: "",
+            source = "Open Library",
+        )
+    }
+
+    private fun get(url: String, headers: Map<String, String> = emptyMap()): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "Biblioteca/1.0 (app Android per una biblioteca scolastica)")
+        headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+        try {
+            if (connection.responseCode != 200) error("risposta ${connection.responseCode}")
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
