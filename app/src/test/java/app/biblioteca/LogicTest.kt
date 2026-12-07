@@ -248,3 +248,56 @@ class GenresTest {
         assertEquals("abc123", info.ref)
     }
 }
+
+class TitlePageTest {
+    private fun line(text: String, top: Int, height: Int) = TitlePage.Line(text, top, height)
+
+    @Test
+    fun classicLayout() {
+        // autore in alto, titolo grande su due righe, editore e anno in fondo; più qualche segno sparso
+        val guess = TitlePage.guess(listOf(
+            line("UMBERTO ECO", 100, 30),
+            line("IL NOME", 300, 80),
+            line("DELLA ROSA", 390, 78),
+            line("romanzo", 520, 25),
+            line("•", 600, 10),
+            line("MILANO, BOMPIANI, 1980", 900, 22),
+        ))
+        assertEquals("Il nome della rosa", guess.title)
+        assertEquals("Umberto Eco", guess.authors)
+        assertEquals("Bompiani", guess.publisher)
+        assertEquals("1980", guess.year)
+    }
+
+    @Test
+    fun authorBelowAndPublisherWithCity() {
+        val guess = TitlePage.guess(listOf(
+            line("Le avventure di Pinocchio", 200, 60),
+            line("Carlo Collodi", 320, 30),
+            line("Giulio Einaudi editore - Torino", 800, 20),
+        ))
+        assertEquals("Le avventure di Pinocchio", guess.title)
+        assertEquals("Carlo Collodi", guess.authors)
+        assertEquals("Giulio Einaudi editore", guess.publisher)
+        assertEquals("", guess.year)
+    }
+
+    @Test
+    fun names() {
+        assertEquals("Gabriele D'Annunzio", TitlePage.names("GABRIELE D'ANNUNZIO"))
+        assertEquals("Mondadori", TitlePage.names("MONDADORI"))
+        assertEquals("già Giusto", TitlePage.names("già Giusto"))
+        assertEquals(TitlePage.Guess(), TitlePage.guess(listOf(line("·", 1, 5))))
+    }
+}
+
+class WaitsForGoogleTest {
+    @Test
+    fun whichBooks() {
+        assertTrue(Book(isbn = "9780306406157").waitsForGoogle)
+        assertTrue(Book(isbn = "9780306406157", title = "T", source = Lookup.OPEN_LIBRARY).waitsForGoogle)
+        assertFalse(Book(isbn = "9780306406157", title = "T", source = Lookup.OPEN_LIBRARY_ONLY).waitsForGoogle)
+        assertFalse(Book(isbn = "9780306406157", title = "T", source = "Google Books").waitsForGoogle)
+        assertFalse(Book(title = "Senza ISBN").waitsForGoogle)
+    }
+}

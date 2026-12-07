@@ -15,6 +15,12 @@ collocazione.
   inventario e la collocazione scritta in basso. Se manca la rete, il libro resta «da completare» e si completa poi
   dal menu.
 - **Già in catalogo**: se il libro c'è già, l'app propone di aggiungere un'altra copia.
+- **Libri senza ISBN**: con la foto del frontespizio (la pagina interna col titolo) l'app legge il testo sul
+  telefono e propone titolo, autore, editore e anno. Si correggono toccando le righe lette. Si apre da «Senza ISBN»
+  nella scansione o da «Leggi il frontespizio» nella scheda.
+- **Completa i dati da Google** (menu): richiede a Google i libri letti senza rete e quelli che hanno preso i dati
+  solo da Open Library perché quel giorno la quota era finita. Si ferma quando Google smette di rispondere e la volta
+  dopo riparte da lì. I libri che Google non conosce sono segnati e non si richiedono.
 - **Catalogo** con ricerca per titolo, autore, editore, ISBN, numero di inventario e collocazione. I titoli sono in
   ordine senza l'articolo («Il nome della rosa» va sotto la N).
 - **Esportazione in CSV** per Excel, che serve anche come copia di sicurezza. **Importazione** da un CSV esportato

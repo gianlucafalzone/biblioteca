@@ -28,6 +28,12 @@ data class Book(
     /** Letto col codice a barre ma ancora senza titolo (non trovato o senza rete). */
     val incomplete: Boolean get() = title.isBlank()
 
+    /**
+     * Da chiedere (di nuovo) a Google: letto senza rete, o con i dati presi solo da Open Library perché quel giorno
+     * Google non rispondeva (quota finita). Quelli che Google non conosce sono segnati e non si richiedono.
+     */
+    val waitsForGoogle: Boolean get() = isbn.isNotBlank() && (incomplete || source == Lookup.OPEN_LIBRARY)
+
     /** I dati trovati online: con [overwrite] sostituiscono quelli che ci sono, altrimenti riempiono solo i vuoti. */
     fun with(info: Lookup.Info, overwrite: Boolean): Book {
         fun pick(old: String, new: String) = if (overwrite) new.ifBlank { old } else old.ifBlank { new }

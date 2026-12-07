@@ -27,6 +27,8 @@ class BookActivity : Activity() {
         private const val ID = "id"
         private const val ISBN = "isbn"
         private const val SHELF = "shelf"
+        private const val OCR = "ocr"
+        private const val READ_PAGE = 1
         private val INFO = arrayOf("title", "authors", "publisher", "year", "pages", "language", "subjects",
             "description", "cover", "source")
 
@@ -35,8 +37,10 @@ class BookActivity : Activity() {
         }
 
         /** Un libro nuovo: con l'ISBN letto, i dati trovati online (se ci sono) e la collocazione della scansione. */
-        fun openNew(context: Context, isbn: String, info: Lookup.Info?, shelf: String = "") {
+        /** [titlePage]: un libro senza ISBN, si comincia subito dalla foto del frontespizio. */
+        fun openNew(context: Context, isbn: String, info: Lookup.Info?, shelf: String = "", titlePage: Boolean = false) {
             val intent = Intent(context, BookActivity::class.java).putExtra(ISBN, isbn).putExtra(SHELF, shelf)
+                .putExtra(OCR, titlePage)
             if (info != null) {
                 val values = listOf(info.title, info.authors, info.publisher, info.year, info.pages, info.language,
                     info.subjects, info.description, info.cover, info.source)
@@ -100,6 +104,7 @@ class BookActivity : Activity() {
                     copies.add(Copy(bookId = book.id, inventory = next, shelf = shelf))
                     dirty = book.isbn.isNotEmpty() || book.title.isNotEmpty()
                     build()
+                    if (savedInstanceState == null && e.getBooleanExtra(OCR, false)) readTitlePage()
                 }
             }
         }
@@ -140,6 +145,9 @@ class BookActivity : Activity() {
         side.addView(ui.chip("Cerca i dati online", ui.color(R.color.on_header), ui.color(R.color.header_end)) {
             searchOnline(overwrite = false)
         }.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(10) })
+        side.addView(ui.chip("Leggi il frontespizio", ui.color(R.color.accent_text), ui.color(R.color.selected)) {
+            readTitlePage()
+        }.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { topMargin = ui.dp(8) })
         coverRow.addView(side, LinearLayout.LayoutParams(0, ui.wrap, 1f))
         body.addView(coverRow, ui.lp(bottom = 16))
 
@@ -185,6 +193,10 @@ class BookActivity : Activity() {
 
         bar.addView(ui.button(if (isNew) "Salva il libro" else "Salva le modifiche") { save() },
             LinearLayout.LayoutParams(0, ui.wrap, 1f))
+        pendingPage?.let {
+            pendingPage = null
+            applyTitlePage(it)
+        }
     }
 
     private fun showCopies() {
@@ -280,6 +292,38 @@ class BookActivity : Activity() {
             }
             .setNegativeButton("Annulla", null)
             .show()
+    }
+
+    /** La foto del frontespizio (OcrActivity): titolo, autori, editore e anno tornano in [onActivityResult]. */
+    private fun readTitlePage() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, OcrActivity::class.java), READ_PAGE)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != READ_PAGE || resultCode != RESULT_OK || data == null) return
+        // fields si riempie in build(): se la scheda è stata ricreata nel frattempo, i dati arrivano dopo
+        if (fields.isEmpty()) {
+            pendingPage = data
+            return
+        }
+        applyTitlePage(data)
+    }
+
+    private var pendingPage: Intent? = null
+
+    private fun applyTitlePage(data: Intent) {
+        mapOf("title" to OcrActivity.TITLE, "authors" to OcrActivity.AUTHORS, "publisher" to OcrActivity.PUBLISHER,
+            "year" to OcrActivity.YEAR).forEach { (field, key) ->
+            val v = data.getStringExtra(key)?.trim() ?: ""
+            if (v.isNotEmpty()) fields[field]?.setText(v)
+        }
+        if (book.source.isBlank() || book.source == "A mano") book = book.copy(source = "Frontespizio")
+        value("title").takeIf { it.isNotEmpty() }?.let { titleView.text = it }
+        dirty = true
     }
 
     private fun value(key: String) = fields[key]?.text?.toString()?.trim() ?: ""

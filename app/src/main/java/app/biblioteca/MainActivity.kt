@@ -181,7 +181,7 @@ class MainActivity : Activity() {
             val copyCount = copies.values.sumOf { it.size }
             runOnUiThread {
                 all = entries
-                val incomplete = entries.count { it.book.incomplete }
+                val incomplete = entries.count { it.book.waitsForGoogle }
                 summary.text = buildString {
                     append(count(entries.size, "libro", "libri")).append(" · ").append(count(copyCount, "copia", "copie"))
                     if (incomplete > 0) append(" · ").append(incomplete).append(" da completare")
@@ -273,9 +273,9 @@ class MainActivity : Activity() {
 
     private fun menu(anchor: View) {
         val popup = PopupMenu(this, anchor)
-        val incomplete = all.count { it.book.incomplete }
+        val waiting = all.count { it.book.waitsForGoogle }
         popup.menu.add(0, 1, 0, "Aggiungi un libro a mano")
-        if (incomplete > 0) popup.menu.add(0, 2, 1, "Completa i dati mancanti ($incomplete)")
+        if (waiting > 0) popup.menu.add(0, 2, 1, "Completa i dati da Google ($waiting)")
         popup.menu.add(0, 3, 2, "Esporta il catalogo (Excel)")
         popup.menu.add(0, 4, 3, "Importa da un file CSV")
         popup.menu.add(0, 5, 4, "Numerazione dell'inventario")
@@ -294,44 +294,64 @@ class MainActivity : Activity() {
         popup.show()
     }
 
-    /** Cerca online i libri letti senza rete o non trovati, uno alla volta. */
+    /**
+     * Chiede a Google, uno alla volta, i libri letti senza rete e quelli che hanno preso i dati solo da Open Library
+     * perché quel giorno la quota di Google era finita. Si ferma quando Google smette di rispondere.
+     */
     private fun complete() {
-        val todo = all.map { it.book }.filter { it.incomplete && it.isbn.isNotBlank() }
+        val todo = all.map { it.book }.filter { it.waitsForGoogle }
         if (todo.isEmpty()) return
         var stop = false
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Completo i dati")
+            .setTitle("Completo i dati da Google")
             .setMessage("Cerco ${todo.size} libri…")
             .setCancelable(false)
             .setNegativeButton("Ferma") { _, _ -> stop = true }
             .show()
         io.execute {
-            var found = 0
+            var google = 0
+            var openOnly = 0
+            var unknown = 0
             var missing = 0
-            var offline = false
+            var down: Lookup.Result? = null
             for ((i, book) in todo.withIndex()) {
                 if (stop) break
-                runOnUiThread { dialog.setMessage("Libro ${i + 1} di ${todo.size}: ISBN ${book.isbn}") }
+                runOnUiThread { dialog.setMessage("Libro ${i + 1} di ${todo.size}: ${book.title.ifBlank { "ISBN " + book.isbn }}") }
                 val result = Lookup.find(book.isbn)
-                if (result.offline) {
-                    offline = true
-                    break
-                }
                 val info = result.info
-                if (info != null) {
-                    db.book(book.id)?.let { db.save(it.with(info, overwrite = false)) }
-                    found++
-                } else {
+                val fresh = db.book(book.id)
+                if (info != null && fresh != null) {
+                    val filled = fresh.with(info, overwrite = false)
+                    // la fonte si aggiorna solo se Google ha risposto (con i dati o dicendo che non lo conosce)
+                    db.save(if (result.googleDown) filled else filled.copy(source = info.source))
+                    when {
+                        info.source.contains("Google") -> google++
+                        info.source == Lookup.OPEN_LIBRARY_ONLY -> unknown++
+                        else -> openOnly++
+                    }
+                } else if (info == null) {
                     missing++
+                }
+                if (result.googleDown) {
+                    down = result
+                    break
                 }
                 Thread.sleep(250)
             }
+            val stopped = down
             runOnUiThread {
                 runCatching { dialog.dismiss() }
                 val message = buildString {
-                    append("Trovati: $found.")
-                    if (missing > 0) append("\nNon trovati: $missing (da completare a mano dalla scheda).")
-                    if (offline) append("\n\nI servizi non rispondono: controlla la rete e riprova più tardi.")
+                    append("Completati con Google: $google")
+                    if (unknown > 0) append("\nGoogle non li conosce, restano i dati di Open Library: $unknown")
+                    if (openOnly > 0) append("\nPer ora solo da Open Library: $openOnly")
+                    if (missing > 0) append("\nNon trovati da nessuna parte: $missing (da completare a mano dalla scheda)")
+                    when {
+                        stopped == null -> {}
+                        stopped.offline -> append("\n\nNessuna risposta: controlla la rete e riprova.")
+                        else -> append("\n\nGoogle ha smesso di rispondere: probabilmente è finita la quota di oggi, " +
+                            "che si azzera alle 9:00. Riprova domani: si riparte da dove si è fermato.")
+                    }
                 }
                 AlertDialog.Builder(this).setTitle("Dati completati").setMessage(message).setPositiveButton("OK", null).show()
                 reload()

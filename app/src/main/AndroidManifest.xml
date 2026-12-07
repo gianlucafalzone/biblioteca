@@ -38,6 +38,13 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Biblioteca.Scan"
             android:windowSoftInputMode="adjustResize" />
+        <!-- la foto del frontespizio per i libri senza ISBN -->
+        <activity
+            android:name=".OcrActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Biblioteca.Scan"
+            android:windowSoftInputMode="adjustResize" />
         <!-- la scheda di un libro e delle sue copie -->
         <activity
             android:name=".BookActivity"

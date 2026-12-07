@@ -154,7 +154,16 @@ class ScanActivity : ComponentActivity() {
         modeRow.addView(burstChip)
         modeRow.addView(ui.chip("Scrivi l'ISBN", ui.color(R.color.accent_text), ui.color(R.color.selected)) { typeIsbn() },
             LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) })
-        panel.addView(modeRow, ui.lp(top = 8))
+        // un libro vecchio senza codice: la foto del frontespizio
+        modeRow.addView(ui.chip("Senza ISBN", ui.color(R.color.accent_text), ui.color(R.color.selected)) {
+            paused = true
+            BookActivity.openNew(this, "", null, shelf.text.toString().trim(), titlePage = true)
+        }, LinearLayout.LayoutParams(ui.wrap, ui.wrap).apply { leftMargin = ui.dp(8) })
+        // su un telefono stretto le etichette scorrono di lato
+        panel.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(modeRow)
+        }, ui.lp(top = 8))
 
         status = ui.text("", 14f, ui.color(R.color.muted))
         panel.addView(status, ui.lp(top = 10))

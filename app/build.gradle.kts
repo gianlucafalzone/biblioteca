@@ -70,6 +70,8 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
     // il codice a barre letto sul telefono, senza rete (modello incluso nell'app)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // il testo del frontespizio letto dalla foto, per i libri senza ISBN (anche questo sul telefono, senza rete)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
     // nei test android.jar ha solo gli stub (org.json lancia «Stub!»): la libreria vera, per leggere le risposte

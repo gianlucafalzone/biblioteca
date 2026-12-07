@@ -26,11 +26,20 @@ object Lookup {
     @Volatile var key: String = ""
     @Volatile var androidHeaders: Map<String, String> = emptyMap()
 
-    /** [info] null: non trovato; [offline]: nessuno dei due servizi ha risposto (rete assente o limite raggiunto). */
-    class Result(val info: Info?, val offline: Boolean)
+    /** Da dove vengono i dati quando Google ha risposto ma non conosce il libro: inutile richiederglielo. */
+    const val OPEN_LIBRARY_ONLY = "Open Library · non su Google"
+    const val OPEN_LIBRARY = "Open Library"
+
+    /**
+     * [info] null: non trovato. [offline]: nessuno dei due servizi ha risposto (rete assente o limite raggiunto).
+     * [googleDown]: Google non ha risposto (quota del giorno finita o rete): i dati, se ci sono, sono di Open Library
+     * e vale la pena richiederli a Google più tardi.
+     */
+    class Result(val info: Info?, val offline: Boolean, val googleDown: Boolean = false)
 
     fun find(isbn: String): Result {
         var reached = false
+        var googleDown = false
         var google: Info? = null
         var open: Info? = null
         try {
@@ -38,6 +47,7 @@ object Lookup {
             google = parseGoogle(get("https://www.googleapis.com/books/v1/volumes?q=isbn:$isbn$withKey", androidHeaders), isbn)
             reached = true
         } catch (_: Exception) {
+            googleDown = true
         }
         // un romanzo: il genere preciso (e spesso una trama più completa) è solo nella scheda del volume
         val found = google
@@ -62,7 +72,10 @@ object Lookup {
             } catch (_: Exception) {
             }
         }
-        return Result(merge(google, open), offline = !reached)
+        var info = merge(google, open)
+        // Google c'era ma non lo conosce: lo si scrive, così «Completa i dati da Google» non lo richiede
+        if (google == null && !googleDown && info != null) info = info.copy(source = OPEN_LIBRARY_ONLY)
+        return Result(info, offline = !reached, googleDown = googleDown)
     }
 
     /** Google prima, Open Library per i campi vuoti. */
@@ -157,7 +170,7 @@ object Lookup {
             year = year.find(book.optString("publish_date"))?.value ?: "",
             pages = if (pages > 0) pages.toString() else "",
             cover = cover?.optString("medium")?.takeIf { it.isNotEmpty() } ?: cover?.optString("small") ?: "",
-            source = "Open Library",
+            source = OPEN_LIBRARY,
         )
     }
 
