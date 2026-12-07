@@ -301,3 +301,26 @@ class WaitsForGoogleTest {
         assertFalse(Book(title = "Senza ISBN").waitsForGoogle)
     }
 }
+
+class TitleSearchTest {
+    @Test
+    fun query() {
+        assertEquals("intitle:Il nome della rosa inauthor:Eco", Lookup.titleQuery(" Il nome della rosa ", "Umberto Eco"))
+        assertEquals("intitle:Cuore inauthor:Amicis", Lookup.titleQuery("Cuore", "Edmondo De Amicis, Altro"))
+        assertEquals("intitle:Cuore", Lookup.titleQuery("Cuore", ""))
+    }
+
+    @Test
+    fun list() {
+        val json = """{"items":[
+            {"id":"a","volumeInfo":{"title":"Il nome della rosa","authors":["Umberto Eco"],"publisher":"Bompiani",
+             "publishedDate":"1980","language":"it","categories":["Fiction"]}},
+            {"id":"b","volumeInfo":{"title":""}},
+            {"id":"c","volumeInfo":{"title":"The Name of the Rose","language":"en"}}]}"""
+        val found = Lookup.parseGoogleList(json)
+        assertEquals(listOf("a", "c"), found.map { it.ref })
+        assertEquals("Bompiani", found[0].publisher)
+        assertEquals(listOf("Fiction"), found[0].categories)
+        assertTrue(Lookup.parseGoogleList("""{"totalItems":0}""").isEmpty())
+    }
+}

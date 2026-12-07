@@ -17,7 +17,9 @@ collocazione.
 - **Già in catalogo**: se il libro c'è già, l'app propone di aggiungere un'altra copia.
 - **Libri senza ISBN**: con la foto del frontespizio (la pagina interna col titolo) l'app legge il testo sul
   telefono e propone titolo, autore, editore e anno. Si correggono toccando le righe lette. Si apre da «Senza ISBN»
-  nella scansione o da «Leggi il frontespizio» nella scheda.
+  nella scansione o da «Leggi il frontespizio» nella scheda. Poi l'app cerca il libro su Google Books per titolo e autore e mostra
+  quelli trovati, con la copertina: toccando quello giusto arrivano genere, trama e copertina. Editore e anno restano
+  quelli letti, perché Google può avere un'altra edizione.
 - **Completa i dati da Google** (menu): richiede a Google i libri letti senza rete e quelli che hanno preso i dati
   solo da Open Library perché quel giorno la quota era finita. Si ferma quando Google smette di rispondere e la volta
   dopo riparte da lì. I libri che Google non conosce sono segnati e non si richiedono.

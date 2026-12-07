@@ -324,15 +324,108 @@ class BookActivity : Activity() {
         if (book.source.isBlank() || book.source == "A mano") book = book.copy(source = "Frontespizio")
         value("title").takeIf { it.isNotEmpty() }?.let { titleView.text = it }
         dirty = true
+        // con il titolo letto si cerca subito il libro su Google Books
+        if (value("title").isNotEmpty() && value("isbn").isEmpty()) searchByTitle()
     }
 
     private fun value(key: String) = fields[key]?.text?.toString()?.trim() ?: ""
 
-    /** Cerca l'ISBN scritto nella scheda: riempie i campi vuoti, o con [overwrite] sostituisce i dati. */
+    /** Senza ISBN: cerca su Google Books per titolo e autore e fa scegliere il libro giusto fra quelli trovati. */
+    private fun searchByTitle() {
+        val title = value("title")
+        val authors = value("authors")
+        Toast.makeText(this, "Cerco «$title» su Google Books…", Toast.LENGTH_SHORT).show()
+        io.execute {
+            val found = runCatching { Lookup.searchTitle(title, authors) }.getOrNull()
+            runOnUiThread {
+                when {
+                    isFinishing -> {}
+                    found == null -> Toast.makeText(this, "Google non risponde (rete o quota di oggi finita): " +
+                        "restano i dati della foto", Toast.LENGTH_LONG).show()
+                    found.isEmpty() -> Toast.makeText(this, "Su Google Books non c'è: restano i dati della foto",
+                        Toast.LENGTH_LONG).show()
+                    else -> chooseFound(found)
+                }
+            }
+        }
+    }
+
+    /** I libri trovati per titolo, con la copertina: si tocca quello giusto. */
+    private fun chooseFound(list: List<Lookup.Info>) {
+        val box = ui.column().apply { setPadding(ui.dp(20), ui.dp(4), ui.dp(20), ui.dp(8)) }
+        box.addView(ui.text("Tocca il tuo libro. Un'altra edizione va bene lo stesso: editore e anno restano quelli " +
+            "letti dal tuo libro.", 13.5f, ui.color(R.color.muted)), ui.lp(bottom = 6))
+        var dialog: AlertDialog? = null
+        for (info in list) {
+            val row = ui.row().apply {
+                gravity = Gravity.TOP
+                setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8))
+            }
+            val image = ImageView(this).apply {
+                background = ui.rounded(ui.color(R.color.cover_bg), 6)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                clipToOutline = true
+            }
+            Covers.show(image, info.cover)
+            row.addView(image, LinearLayout.LayoutParams(ui.dp(40), ui.dp(58)).apply { rightMargin = ui.dp(12) })
+            val texts = ui.column()
+            texts.addView(ui.text(info.title, 15f, bold = true))
+            if (info.authors.isNotBlank()) texts.addView(ui.text(info.authors, 13f, ui.color(R.color.muted)))
+            val edition = listOf(info.publisher, info.year, info.language).filter { it.isNotBlank() }.joinToString(" · ")
+            if (edition.isNotEmpty()) texts.addView(ui.text(edition, 13f, ui.color(R.color.accent_text)))
+            row.addView(texts, LinearLayout.LayoutParams(0, ui.wrap, 1f))
+            ui.touchable(row, 10)
+            row.setOnClickListener {
+                dialog?.dismiss()
+                pickFound(info)
+            }
+            box.addView(row, ui.lp())
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Trovati su Google Books")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Nessuno di questi", null)
+            .show()
+    }
+
+    /**
+     * Il libro scelto: titolo, autori, genere, trama e copertina da Google; editore, anno e pagine restano quelli
+     * del libro che si ha in mano (se scritti), perché Google può avere un'altra edizione. L'ISBN non si prende.
+     */
+    private fun pickFound(info: Lookup.Info) {
+        io.execute {
+            val full = Lookup.withDetail(info)
+            runOnUiThread {
+                val current = collect()
+                val mine = current.publisher.isNotBlank() || current.year.isNotBlank()
+                book = current.copy(
+                    title = full.title.ifBlank { current.title },
+                    authors = full.authors.ifBlank { current.authors },
+                    subjects = current.subjects.ifBlank { full.subjects },
+                    description = current.description.ifBlank { full.description },
+                    cover = full.cover.ifBlank { current.cover },
+                    language = current.language.ifBlank { full.language },
+                    publisher = current.publisher.ifBlank { full.publisher },
+                    year = current.year.ifBlank { full.year },
+                    pages = current.pages.ifBlank { if (mine) "" else full.pages },
+                    source = "Google Books (per titolo)",
+                )
+                fill(book)
+                Covers.show(cover, book.cover)
+                dirty = true
+            }
+        }
+    }
+
+    /** Cerca l'ISBN scritto nella scheda (o, senza ISBN, il titolo): riempie i campi vuoti, o con [overwrite] li sostituisce. */
     private fun searchOnline(overwrite: Boolean) {
+        if (value("isbn").isEmpty() && value("title").isNotEmpty()) {
+            searchByTitle()
+            return
+        }
         val isbn = Isbn.normalize(value("isbn"))
         if (isbn == null) {
-            fields["isbn"]?.error = "Scrivi un ISBN valido (10 o 13 cifre)"
+            fields["isbn"]?.error = "Scrivi l'ISBN (10 o 13 cifre), o il titolo per cercare senza ISBN"
             fields["isbn"]?.requestFocus()
             return
         }

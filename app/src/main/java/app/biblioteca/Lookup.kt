@@ -49,22 +49,7 @@ object Lookup {
         } catch (_: Exception) {
             googleDown = true
         }
-        // un romanzo: il genere preciso (e spesso una trama più completa) è solo nella scheda del volume
-        val found = google
-        if (found != null && found.ref.isNotEmpty() && Genres.needsDetail(found.categories)) {
-            try {
-                val withKey = if (key.isNotEmpty()) "?key=$key" else ""
-                val detail = parseGoogleVolume(get("https://www.googleapis.com/books/v1/volumes/${found.ref}$withKey", androidHeaders))
-                if (detail != null) {
-                    google = found.copy(
-                        subjects = detail.subjects.ifBlank { found.subjects },
-                        description = detail.description.ifBlank { found.description },
-                        cover = found.cover.ifBlank { detail.cover },
-                    )
-                }
-            } catch (_: Exception) {
-            }
-        }
+        google = google?.let { withDetail(it) }
         if (google == null || google.cover.isEmpty() || google.publisher.isEmpty() || google.year.isEmpty()) {
             try {
                 open = parseOpenLibrary(get("https://openlibrary.org/api/books?bibkeys=ISBN:$isbn&format=json&jscmd=data"), isbn)
@@ -76,6 +61,55 @@ object Lookup {
         // Google c'era ma non lo conosce: lo si scrive, così «Completa i dati da Google» non lo richiede
         if (google == null && !googleDown && info != null) info = info.copy(source = OPEN_LIBRARY_ONLY)
         return Result(info, offline = !reached, googleDown = googleDown)
+    }
+
+    /**
+     * Un romanzo: il genere preciso (e spesso una trama più completa) è solo nella scheda del volume, che costa una
+     * ricerca in più. Se la scheda non arriva resta quello che c'è.
+     */
+    fun withDetail(found: Info): Info {
+        if (found.ref.isEmpty() || !Genres.needsDetail(found.categories)) return found
+        return try {
+            val withKey = if (key.isNotEmpty()) "?key=$key" else ""
+            val detail = parseGoogleVolume(get("https://www.googleapis.com/books/v1/volumes/${found.ref}$withKey", androidHeaders))
+                ?: return found
+            found.copy(
+                subjects = detail.subjects.ifBlank { found.subjects },
+                description = detail.description.ifBlank { found.description },
+                cover = found.cover.ifBlank { detail.cover },
+            )
+        } catch (_: Exception) {
+            found
+        }
+    }
+
+    /**
+     * La ricerca per titolo (e cognome dell'autore) per i libri senza ISBN: il titolo letto dalla foto del
+     * frontespizio, l'autore se c'è. Se con l'autore non si trova niente si riprova col solo titolo (l'autore letto
+     * può essere sbagliato). Prima i libri in italiano. Lancia un'eccezione se Google non risponde.
+     */
+    fun searchTitle(title: String, authors: String): List<Info> {
+        val withKey = if (key.isNotEmpty()) "&key=$key" else ""
+        fun search(query: String): List<Info> = parseGoogleList(get(
+            "https://www.googleapis.com/books/v1/volumes?q=${java.net.URLEncoder.encode(query, "UTF-8")}" +
+                "&maxResults=10&printType=books$withKey", androidHeaders))
+        val full = titleQuery(title, authors)
+        var found = search(full)
+        val bare = titleQuery(title, "")
+        if (found.isEmpty() && bare != full) found = search(bare)
+        return found.sortedBy { if (it.language == "italiano") 0 else 1 }
+    }
+
+    /** «intitle:il nome della rosa inauthor:eco»: dell'autore basta il cognome (il primo autore, l'ultima parola). */
+    fun titleQuery(title: String, authors: String): String {
+        val surname = authors.split(',', ';').first().trim().split(' ').last().trim().takeIf { it.length > 1 }
+        return "intitle:" + title.trim() + if (surname != null) " inauthor:$surname" else ""
+    }
+
+    /** Tutti i volumi di una risposta di Google Books. */
+    fun parseGoogleList(json: String): List<Info> {
+        val items = JSONObject(json).optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { volume(it) } }
     }
 
     /** Google prima, Open Library per i campi vuoti. */
