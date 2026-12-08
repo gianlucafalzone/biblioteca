@@ -51,8 +51,10 @@ telefoni. Prima o poi arriverà Firebase; lo scambio dei dati resta lo stesso.
   (omino › Numerazione dell'inventario: 1, 5001, 10001…).
 - **Il sito** (dal computer): il catalogo con la ricerca, «Scarica per Excel» (lo stesso CSV dell'app, che si
   importa anche sul telefono) e **Telefoni**, dove si aggiunge un telefono (nome → chiave, link e QR) e lo si toglie.
-- **Collegare un telefono**: sul sito Telefoni › Aggiungi, poi dal telefono inquadra il QR con la fotocamera e tocca
-  il link (`biblioteca://collega`), oppure omino › Collega al catalogo comune e scrivi indirizzo e chiave. Alla prima
+- **Collegare un telefono**: sul sito Telefoni › Aggiungi, poi nell'app omino › Collega al catalogo comune: si apre
+  la fotocamera dell'app (`QrActivity`), si inquadra il QR del sito e il telefono prende indirizzo e chiave da solo.
+  Se la fotocamera non va, «Scrivi a mano». Il link `biblioteca://collega` del QR apre l'app anche dalla fotocamera
+  del telefono (chiede conferma). Alla prima
   sincronizzazione il catalogo del telefono va sul NAS e arrivano i libri degli altri.
 - **Solo libri e copie**: nessun dato di persone. Se un giorno ci saranno i prestiti con i nomi degli studenti, il
   NAS di casa non è il posto giusto per quei dati.

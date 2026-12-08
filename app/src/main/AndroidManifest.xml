@@ -45,6 +45,12 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Biblioteca.Scan"
             android:windowSoftInputMode="adjustResize" />
+        <!-- la fotocamera che legge il QR del catalogo comune -->
+        <activity
+            android:name=".QrActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Biblioteca.Scan" />
         <!-- la scheda di un libro e delle sue copie -->
         <activity
             android:name=".BookActivity"

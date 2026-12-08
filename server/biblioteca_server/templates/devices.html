@@ -5,11 +5,9 @@
 {% if added %}
 <div class="card">
   <h2>Collega «{{ added.name }}»</h2>
-  <p>Sul telefono, con l'app Biblioteca installata:</p>
-  <ol>
-    <li>inquadra questo codice con la fotocamera e tocca il link, <em>oppure</em></li>
-    <li>apri l'app › omino › <strong>Catalogo comune</strong> › Collega, e scrivi indirizzo e chiave qui sotto.</li>
-  </ol>
+  <p>Sul telefono apri l'app Biblioteca › omino › <strong>Collega al catalogo comune</strong> e inquadra questo QR:
+    il telefono si collega da solo. Se la fotocamera non va, tocca «Scrivi a mano» e copia indirizzo e chiave qui
+    sotto.</p>
   {% if added.qr %}<div class="qrbox">{{ added.qr }}</div>{% endif %}
   <p><a class="chip" href="{{ added.link }}">Apri nell'app</a> (dal telefono)</p>
   <p class="muted">Indirizzo: <code>{{ added.server }}</code><br>Chiave: <code>{{ added.key }}</code></p>

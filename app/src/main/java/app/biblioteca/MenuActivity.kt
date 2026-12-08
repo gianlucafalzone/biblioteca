@@ -21,6 +21,7 @@ class MenuActivity : Activity() {
     companion object {
         private const val EXPORT = 1
         private const val IMPORT = 2
+        private const val QR = 3
     }
 
     private lateinit var ui: Ui
@@ -148,8 +149,11 @@ class MenuActivity : Activity() {
     private fun shared(body: android.widget.LinearLayout) {
         val card = ui.card(body, "Catalogo comune")
         if (!Sync.linked(this)) {
-            ui.menuRow(card, "Collega al catalogo comune", "Il catalogo sul NAS, condiviso fra i telefoni",
-                R.drawable.ic_cloud) { linkDialog() }
+            ui.menuRow(card, "Collega al catalogo comune", "Inquadra il QR del sito: il catalogo sul NAS, condiviso " +
+                "fra i telefoni", R.drawable.ic_cloud) {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(this, QrActivity::class.java), QR)
+            }
             return
         }
         val error = Sync.lastError(this)
@@ -199,8 +203,7 @@ class MenuActivity : Activity() {
     private fun linkDialog() {
         val box = ui.column().apply { setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0) }
         box.addView(ui.text("Sul sito del catalogo comune (Telefoni › Aggiungi un telefono) ci sono l'indirizzo e la " +
-            "chiave di questo telefono. Più semplice: inquadra il QR del sito con la fotocamera.", 14f,
-            ui.color(R.color.muted)))
+            "chiave di questo telefono.", 14f, ui.color(R.color.muted)))
         val server = ui.field(box, "Indirizzo", "", hint = "https://…ts.net:10000")
         server.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         val key = ui.field(box, "Chiave", "")
@@ -345,6 +348,19 @@ class MenuActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == QR) {
+            // il QR letto dall'app: si collega subito, l'ha inquadrato chi usa il telefono
+            val scanned = data?.data
+            when {
+                resultCode == RESULT_FIRST_USER -> linkDialog()
+                resultCode == RESULT_OK && scanned != null -> {
+                    val server = scanned.getQueryParameter("server").orEmpty()
+                    val key = scanned.getQueryParameter("chiave").orEmpty()
+                    if (server.isNotEmpty() && key.isNotEmpty()) link(server, key) else linkDialog()
+                }
+            }
+            return
+        }
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
