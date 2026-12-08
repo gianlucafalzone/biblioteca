@@ -8,9 +8,10 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /**
  * Il catalogo sul telefono (SQLite): i libri e le loro copie. Niente si cancella davvero: si segna «deleted» e si
- * aggiorna «updated», così la sincronizzazione futura (Firebase) saprà cosa è cambiato e cosa è stato tolto.
+ * aggiorna «updated», così la sincronizzazione col catalogo comune (Sync) sa cosa è cambiato e cosa è stato tolto.
+ * «dirty» segna le schede cambiate qui e non ancora mandate al catalogo comune.
  */
-class Db private constructor(context: Context) : SQLiteOpenHelper(context, "biblioteca.db", null, 1) {
+class Db private constructor(context: Context) : SQLiteOpenHelper(context, "biblioteca.db", null, 2) {
 
     companion object {
         @Volatile private var instance: Db? = null
@@ -27,20 +28,27 @@ class Db private constructor(context: Context) : SQLiteOpenHelper(context, "bibl
                 authors TEXT NOT NULL DEFAULT '', publisher TEXT NOT NULL DEFAULT '', year TEXT NOT NULL DEFAULT '',
                 pages TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '', subjects TEXT NOT NULL DEFAULT '',
                 description TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-                source TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0)"""
+                source TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+                dirty INTEGER NOT NULL DEFAULT 1)"""
         )
         db.execSQL(
             """CREATE TABLE copies (
                 id TEXT PRIMARY KEY, book_id TEXT NOT NULL, inventory TEXT NOT NULL DEFAULT '',
                 shelf TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL DEFAULT 0,
-                deleted INTEGER NOT NULL DEFAULT 0)"""
+                deleted INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1)"""
         )
         db.execSQL("CREATE INDEX books_isbn ON books(isbn)")
         db.execSQL("CREATE INDEX copies_book ON copies(book_id)")
         db.execSQL("CREATE INDEX copies_inventory ON copies(inventory)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // 2: il segno «da mandare» per la sincronizzazione; tutto quello che c'era è da mandare
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE books ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE copies ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1")
+        }
+    }
 
     private fun Cursor.str(name: String): String = getString(getColumnIndexOrThrow(name)) ?: ""
     private fun Cursor.long(name: String): Long = getLong(getColumnIndexOrThrow(name))
@@ -99,7 +107,7 @@ class Db private constructor(context: Context) : SQLiteOpenHelper(context, "bibl
             put("publisher", saved.publisher); put("year", saved.year); put("pages", saved.pages)
             put("language", saved.language); put("subjects", saved.subjects); put("description", saved.description)
             put("cover", saved.cover); put("notes", saved.notes); put("source", saved.source)
-            put("updated", saved.updated); put("deleted", if (saved.deleted) 1 else 0)
+            put("updated", saved.updated); put("deleted", if (saved.deleted) 1 else 0); put("dirty", 1)
         }, SQLiteDatabase.CONFLICT_REPLACE)
         return saved
     }
@@ -109,7 +117,7 @@ class Db private constructor(context: Context) : SQLiteOpenHelper(context, "bibl
         writableDatabase.insertWithOnConflict("copies", null, ContentValues().apply {
             put("id", saved.id); put("book_id", saved.bookId); put("inventory", saved.inventory.trim())
             put("shelf", saved.shelf.trim()); put("notes", saved.notes); put("updated", saved.updated)
-            put("deleted", if (saved.deleted) 1 else 0)
+            put("deleted", if (saved.deleted) 1 else 0); put("dirty", 1)
         }, SQLiteDatabase.CONFLICT_REPLACE)
         return saved
     }
@@ -118,6 +126,64 @@ class Db private constructor(context: Context) : SQLiteOpenHelper(context, "bibl
     fun delete(book: Book) = transaction {
         save(book.copy(deleted = true))
         copiesOf(book.id).forEach { save(it.copy(deleted = true)) }
+    }
+
+    // ---- la sincronizzazione (Sync) ----
+
+    /** Le schede cambiate qui e non ancora mandate (anche quelle cancellate), al più [limit]. */
+    fun dirtyBooks(limit: Int): List<Book> =
+        query("SELECT * FROM books WHERE dirty = 1 LIMIT $limit", emptyArray()) { book() }
+
+    fun dirtyCopies(limit: Int): List<Copy> =
+        query("SELECT * FROM copies WHERE dirty = 1 LIMIT $limit", emptyArray()) { copy() }
+
+    /** Mandata: non più da mandare, se nel frattempo non è stata cambiata di nuovo (stesso «updated»). */
+    fun sent(book: Book) {
+        writableDatabase.execSQL("UPDATE books SET dirty = 0 WHERE id = ? AND updated = ?", arrayOf<Any>(book.id, book.updated))
+    }
+
+    fun sent(copy: Copy) {
+        writableDatabase.execSQL("UPDATE copies SET dirty = 0 WHERE id = ? AND updated = ?", arrayOf<Any>(copy.id, copy.updated))
+    }
+
+    /** Tutto da mandare di nuovo (collegando un catalogo comune). */
+    fun allDirty() {
+        writableDatabase.execSQL("UPDATE books SET dirty = 1")
+        writableDatabase.execSQL("UPDATE copies SET dirty = 1")
+    }
+
+    /** «updated» della scheda qui, se è da mandare (null se non c'è o è già mandata). */
+    private fun pendingUpdated(table: String, id: String): Long? =
+        readableDatabase.rawQuery("SELECT updated FROM $table WHERE id = ? AND dirty = 1", arrayOf(id)).use {
+            if (it.moveToFirst()) it.getLong(0) else null
+        }
+
+    /**
+     * Una scheda arrivata dal catalogo comune, così com'è (non da mandare). Non tocca una modifica fatta qui dopo e
+     * non ancora mandata: vince la più recente, come sul server. true se è stata scritta.
+     */
+    fun received(book: Book): Boolean {
+        val mine = pendingUpdated("books", book.id)
+        if (mine != null && mine > book.updated) return false
+        writableDatabase.insertWithOnConflict("books", null, ContentValues().apply {
+            put("id", book.id); put("isbn", book.isbn); put("title", book.title); put("authors", book.authors)
+            put("publisher", book.publisher); put("year", book.year); put("pages", book.pages)
+            put("language", book.language); put("subjects", book.subjects); put("description", book.description)
+            put("cover", book.cover); put("notes", book.notes); put("source", book.source)
+            put("updated", book.updated); put("deleted", if (book.deleted) 1 else 0); put("dirty", 0)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+        return true
+    }
+
+    fun received(copy: Copy): Boolean {
+        val mine = pendingUpdated("copies", copy.id)
+        if (mine != null && mine > copy.updated) return false
+        writableDatabase.insertWithOnConflict("copies", null, ContentValues().apply {
+            put("id", copy.id); put("book_id", copy.bookId); put("inventory", copy.inventory)
+            put("shelf", copy.shelf); put("notes", copy.notes); put("updated", copy.updated)
+            put("deleted", if (copy.deleted) 1 else 0); put("dirty", 0)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+        return true
     }
 
     fun <T> transaction(block: () -> T): T {

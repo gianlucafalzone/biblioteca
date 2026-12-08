@@ -1,0 +1,26 @@
+# Il catalogo comune sul NAS (cartella server/): GitHub prova i test a ogni modifica. Sul NAS lo aggiorna
+# server/aggiorna.sh (dal cron, README).
+name: Catalogo comune
+
+on:
+  push:
+    paths:
+      - "server/**"
+      - ".github/workflows/server.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Test del catalogo comune
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q

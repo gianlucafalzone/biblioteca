@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1433">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}Biblioteca{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="row">
+      <h1>{% block heading %}Biblioteca{% endblock %}</h1>
+      {% if session.get('in') %}
+      <nav>
+        <a href="{{ url_for('index') }}">Catalogo</a>
+        <a href="{{ url_for('devices') }}">Telefoni</a>
+        <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Esci</button></form>
+      </nav>
+      {% endif %}
+    </div>
+    <p class="sub">{% block sub %}Il catalogo comune{% endblock %}</p>
+    {% block header_extra %}{% endblock %}
+  </div>
+</header>
+<main class="wrap">
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Catalogo · Biblioteca{% endblock %}
+{% block sub %}{{ counts.books }} {{ 'libro' if counts.books == 1 else 'libri' }} · {{ counts.copies }} {{ 'copia' if counts.copies == 1 else 'copie' }}{% endblock %}
+{% block header_extra %}
+<form method="get" class="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Titolo, autore, ISBN, inventario, scaffale…" autofocus>
+  <button class="primary">Cerca</button>
+  <a class="chip" href="{{ url_for('export') }}">Scarica per Excel</a>
+</form>
+{% endblock %}
+{% block body %}
+{% if clashes %}
+<div class="card warn">
+  <strong>Numeri di inventario doppi:</strong> {{ clashes|join(', ') }}.
+  Due telefoni li hanno dati senza rete allo stesso momento: cambia il numero a una delle copie dall'app.
+</div>
+{% endif %}
+{% if not devices %}
+<div class="card">
+  Nessun telefono collegato. Vai su <a href="{{ url_for('devices') }}">Telefoni</a> per collegare il primo: il suo
+  catalogo arriva qui alla prima sincronizzazione.
+</div>
+{% endif %}
+{% if q %}<p class="muted">{{ books|length }} su {{ total }} per «{{ q }}» · <a href="{{ url_for('index') }}">tutti</a></p>{% endif %}
+<div class="card list">
+{% for b in books %}
+  <div class="book">
+    {% if b.cover %}<img class="cover" src="{{ b.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<div class="cover"></div>{% endif %}
+    <div class="texts">
+      <div class="title">{{ b.title or ('ISBN ' ~ b.isbn ~ ' · da completare') }}</div>
+      <div class="muted">{{ [b.authors, b.publisher, b.year]|select|join(' · ') }}</div>
+      <div class="copies">
+        {% if b.copies %}
+          {% set numbers = b.copies|map(attribute='inventory')|select|list %}
+          {% set shelves = b.copies|map(attribute='shelf')|select|unique|list %}
+          {{ ('Inv. ' ~ numbers|join(', ')) if numbers else (b.copies|length ~ (' copia' if b.copies|length == 1 else ' copie')) }}{% if shelves %} · {{ shelves|join(', ') }}{% endif %}
+        {% else %}Nessuna copia{% endif %}
+        {% if b.isbn %}<span class="muted"> · ISBN {{ b.isbn }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+{% else %}
+  <p class="muted empty">{{ 'Nessun libro trovato.' if q else 'Il catalogo è vuoto.' }}</p>
+{% endfor %}
+</div>
+{% endblock %}

@@ -33,13 +33,83 @@ collocazione.
   Google, numerazione dell'inventario, esportare e importare, versione, link per un altro telefono. Il pallino rosso
   sull'omino dice che c'è un aggiornamento.
 
-Per ora il catalogo vive sul telefono. La sincronizzazione fra più telefoni (Firebase) arriverà dopo: ogni scheda
-ha già un identificativo unico, la data dell'ultima modifica e il segno di cancellazione che serviranno a
-sincronizzarla. Nel frattempo, se più telefoni catalogano insieme:
+## Catalogo comune (NAS)
 
-1. date a ciascuno un punto di partenza diverso per l'inventario (omino › Numerazione dell'inventario: 1, 5001, 10001…);
-2. dividetevi gli scaffali;
-3. unite il lavoro esportando da un telefono e importando sull'altro.
+Ogni telefono tiene il suo catalogo e funziona anche senza rete. Il **catalogo comune** è un piccolo server sul NAS
+di casa (cartella [server/](server/), Flask e SQLite in Docker, come Casa e TaskPing) che lo condivide fra i
+telefoni. Prima o poi arriverà Firebase; lo scambio dei dati resta lo stesso.
+
+- **Sincronizzazione** (`Sync.kt` nell'app, `server/biblioteca_server/store.py`): il telefono manda le schede
+  cambiate e non ancora mandate (libri e copie, anche cancellate) e riceve quelle cambiate dagli altri dopo l'ultima
+  volta (il «cursore»). Fra due versioni della stessa scheda vince la più recente. Succede da sola aprendo il
+  catalogo (al più ogni 20 secondi) e da omino › Catalogo comune › Sincronizza ora.
+- **Stesso libro su due telefoni** (stesso ISBN, catalogato prima di collegarli): il server li unisce in uno solo,
+  riempie i campi vuoti e sposta le copie. Non si doppia.
+- **Numeri di inventario**: il prossimo numero è uno dopo il più alto che il telefono conosce, quindi anche quelli
+  degli altri telefoni già sincronizzati. Se due telefoni senza rete danno lo stesso numero, il sito e il menu
+  dell'app li segnalano come «numeri doppi». Per chi lavora spesso senza rete resta la numerazione per telefono
+  (omino › Numerazione dell'inventario: 1, 5001, 10001…).
+- **Il sito** (dal computer): il catalogo con la ricerca, «Scarica per Excel» (lo stesso CSV dell'app, che si
+  importa anche sul telefono) e **Telefoni**, dove si aggiunge un telefono (nome → chiave, link e QR) e lo si toglie.
+- **Collegare un telefono**: sul sito Telefoni › Aggiungi, poi dal telefono inquadra il QR con la fotocamera e tocca
+  il link (`biblioteca://collega`), oppure omino › Collega al catalogo comune e scrivi indirizzo e chiave. Alla prima
+  sincronizzazione il catalogo del telefono va sul NAS e arrivano i libri degli altri.
+- **Solo libri e copie**: nessun dato di persone. Se un giorno ci saranno i prestiti con i nomi degli studenti, il
+  NAS di casa non è il posto giusto per quei dati.
+
+Senza catalogo comune, se più telefoni catalogano insieme: numerazione diversa per ciascuno, scaffali divisi, e il
+lavoro si unisce esportando da un telefono e importando sull'altro.
+
+### Sul NAS
+
+Porta **8087** (8085 TaskPing, 8086 Casa, 8080 QTS). Cartella `/share/Container/biblioteca`. Il repository è
+pubblico: niente token.
+
+**1. Scaricare e avviare**, via SSH:
+
+```sh
+cd /share/Container
+docker run --rm -v /share/Container:/work -w /work alpine/git clone https://github.com/gianlucafalzone/biblioteca.git biblioteca
+cd biblioteca/server && mkdir -p data && docker compose up -d --build
+```
+
+Poi da un browser in casa: http://IP-DEL-NAS:8087 → scegli la password del sito.
+
+**2. Da fuori casa (Tailscale Funnel)**: Funnel accetta solo le porte 443, 8443 e 10000; 443 è di TaskPing e 8443 di
+Casa, quindi la Biblioteca va sulla **10000**:
+
+```sh
+TS="$(getcfg Tailscale Install_Path -f /etc/config/qpkg.conf)/tailscale"
+$TS funnel --bg --https=10000 8087
+$TS funnel status
+```
+
+L'indirizzo pubblico (`https://NOME-DEL-NAS.ts.net:10000`) va in `server/.env`, fuori da git, così il link e il
+QR dei telefoni lo usano anche se il sito è aperto dalla rete di casa:
+
+```sh
+echo 'BIBLIOTECA_SITE=https://NOME-DEL-NAS.ts.net:10000' > /share/Container/biblioteca/server/.env
+cd /share/Container/biblioteca/server && docker compose up -d
+```
+
+L'app vuole l'indirizzo https (Android non manda dati in chiaro su http).
+
+**3. Aggiornamento automatico**: il cron guarda GitHub ogni 10 minuti e, se c'è qualcosa di nuovo, scarica e
+ricostruisce:
+
+```sh
+echo '*/10 * * * * sh /share/Container/biblioteca/server/aggiorna.sh auto >> /share/Container/biblioteca/server/data/aggiorna.log 2>&1' >> /etc/config/crontab
+crontab /etc/config/crontab && /etc/init.d/crond.sh restart
+```
+
+A mano: `sh /share/Container/biblioteca/server/aggiorna.sh`.
+
+**Copia di sicurezza**: il catalogo è tutto in `server/data/biblioteca.sqlite3`; basta includere la cartella nel
+backup del NAS (Hybrid Backup Sync).
+
+**Sul PC** (per provare): `cd server`, `python -m venv .venv`, `.venv/Scripts/python.exe -m pip install -r
+requirements-dev.txt`, poi `.venv/Scripts/python.exe run_local.py` (http://127.0.0.1:5060) e
+`.venv/Scripts/python.exe -m pytest -q`.
 
 ## Installazione
 
@@ -51,7 +121,8 @@ Android chiede solo «Installa».
 ## Come si costruisce
 
 GitHub Actions costruisce e prova l'app a ogni modifica ([.github/workflows/android.yml](.github/workflows/android.yml)).
-Su `main` la pubblica come release. Segreti del repository (Settings › Secrets and variables › Actions):
+Su `main` la pubblica come release. Le modifiche al solo catalogo comune (`server/`) non pubblicano l'app: hanno i
+loro test ([.github/workflows/server.yml](.github/workflows/server.yml)). Segreti del repository (Settings › Secrets and variables › Actions):
 
 | Segreto | Cosa |
 |---|---|

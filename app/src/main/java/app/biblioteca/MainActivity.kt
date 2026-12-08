@@ -170,6 +170,8 @@ class MainActivity : Activity() {
         reload()
         // il menu può aver controllato di nuovo
         if (Updater.last != offer) showOffer(Updater.last)
+        // il catalogo comune sul NAS, se collegato: arrivano i libri degli altri telefoni
+        Sync.auto(this) { if (it.changed && !isFinishing && !isDestroyed) reload() }
     }
 
     private fun reload() {

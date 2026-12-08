@@ -1,0 +1,19 @@
+# Il catalogo comune della Biblioteca sul NAS (QNAP Container Station). Avvio dalla cartella server/:
+#   docker compose up -d --build
+# Sito su http://IP-DEL-NAS:8087 (8085 è TaskPing, 8086 Casa, 8080 l'amministrazione di QTS).
+# Rete «bridge» standard: su QNAP la rete dedicata di compose può fallire («dnsmasq add fail»).
+services:
+  web:
+    build: .
+    image: biblioteca:latest
+    pull_policy: build
+    container_name: biblioteca-web
+    restart: unless-stopped
+    network_mode: bridge
+    ports:
+      - "8087:8000"
+    environment:
+      # l'indirizzo pubblico (Tailscale Funnel, porta 10000) da dare ai telefoni: in server/.env, fuori da git
+      BIBLIOTECA_SITE: ${BIBLIOTECA_SITE:-}
+    volumes:
+      - ./data:/app/data

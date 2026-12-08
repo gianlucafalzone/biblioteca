@@ -9,6 +9,10 @@ name: App Biblioteca
 
 on:
   push:
+    # il catalogo comune (server/) ha il suo giro: cambiarlo non pubblica una nuova app
+    paths-ignore:
+      - "server/**"
+      - ".github/workflows/server.yml"
   workflow_dispatch:
 
 permissions:

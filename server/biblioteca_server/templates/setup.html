@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Prima volta · Biblioteca{% endblock %}
+{% block sub %}Prima volta: scegli la password del sito{% endblock %}
+{% block body %}
+<form method="post" class="card form narrow">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="muted">Serve per aprire il catalogo dal computer e per collegare i telefoni. Almeno {{ min }} caratteri.</p>
+  <label>Password <input type="password" name="password" autocomplete="new-password" required autofocus></label>
+  <label>Di nuovo <input type="password" name="again" autocomplete="new-password" required></label>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <button class="primary">Salva</button>
+</form>
+{% endblock %}

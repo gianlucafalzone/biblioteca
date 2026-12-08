@@ -51,10 +51,18 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- il menu dell'omino -->
+        <!-- il menu dell'omino; apre anche il link biblioteca://collega del sito del catalogo comune -->
         <activity
             android:name=".MenuActivity"
-            android:exported="false" />
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="biblioteca" android:host="collega" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"

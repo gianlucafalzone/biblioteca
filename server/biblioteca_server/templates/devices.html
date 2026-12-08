@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Telefoni · Biblioteca{% endblock %}
+{% block sub %}I telefoni che sincronizzano il catalogo{% endblock %}
+{% block body %}
+{% if added %}
+<div class="card">
+  <h2>Collega «{{ added.name }}»</h2>
+  <p>Sul telefono, con l'app Biblioteca installata:</p>
+  <ol>
+    <li>inquadra questo codice con la fotocamera e tocca il link, <em>oppure</em></li>
+    <li>apri l'app › omino › <strong>Catalogo comune</strong> › Collega, e scrivi indirizzo e chiave qui sotto.</li>
+  </ol>
+  {% if added.qr %}<div class="qrbox">{{ added.qr }}</div>{% endif %}
+  <p><a class="chip" href="{{ added.link }}">Apri nell'app</a> (dal telefono)</p>
+  <p class="muted">Indirizzo: <code>{{ added.server }}</code><br>Chiave: <code>{{ added.key }}</code></p>
+  <p class="muted">La chiave si vede solo ora: se si perde, togli il telefono e aggiungilo di nuovo.</p>
+</div>
+{% endif %}
+<div class="card">
+  <h2>Telefoni collegati</h2>
+  {% for d in devices %}
+  <div class="device">
+    <div class="texts">
+      <div class="title">{{ d.name }}</div>
+      <div class="muted">Aggiunto il {{ d.created|when }} · ultima sincronizzazione: {{ d.synced|when }}</div>
+    </div>
+    <form method="post" action="{{ url_for('remove_device', ident=d.id) }}" onsubmit="return confirm('Togliere questo telefono? Non sincronizzerà più (il suo catalogo resta).')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link danger">Togli</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="muted">Nessuno, per ora.</p>
+  {% endfor %}
+</div>
+<form method="post" class="card form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Aggiungi un telefono</h2>
+  <label>Nome <input name="name" maxlength="40" placeholder="Telefono di Anna" required></label>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <button class="primary">Aggiungi</button>
+</form>
+{% endblock %}

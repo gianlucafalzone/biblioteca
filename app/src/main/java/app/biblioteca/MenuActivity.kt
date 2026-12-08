@@ -13,8 +13,9 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Il menu dell'omino, come quello degli Effemeridi: l'aggiornamento se ce n'è uno, il catalogo (aggiungere a mano,
- * completare da Google, numerazione), Excel (esportare e importare) e l'app (versione, altro telefono, informazioni).
+ * Il menu dell'omino, come quello degli Effemeridi: l'aggiornamento se ce n'è uno, il catalogo comune sul NAS (Sync),
+ * il catalogo (aggiungere a mano, completare da Google, numerazione), Excel (esportare e importare) e l'app
+ * (versione, altro telefono, informazioni). Apre anche il link biblioteca://collega del sito del catalogo comune.
  */
 class MenuActivity : Activity() {
     companion object {
@@ -35,6 +36,32 @@ class MenuActivity : Activity() {
         ui = Ui(this)
         db = Db.get(this)
         page = ui.page("Biblioteca", "Menu")
+        openLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
+    /** Il link del sito: biblioteca://collega?server=…&chiave=…&nome=… */
+    private fun openLink(intent: Intent?) {
+        if (intent == null) return
+        val data = intent.data ?: return
+        if (data.scheme != "biblioteca" || data.host != "collega") return
+        intent.data = null
+        val server = data.getQueryParameter("server").orEmpty()
+        val key = data.getQueryParameter("chiave").orEmpty()
+        val name = data.getQueryParameter("nome").orEmpty()
+        if (server.isEmpty() || key.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("Collegare il catalogo comune?")
+            .setMessage("Questo telefono${if (name.isNotEmpty()) " («$name»)" else ""} manderà il suo catalogo a\n$server\n" +
+                "e riceverà i libri degli altri telefoni collegati. Collega solo se il link viene dal sito della " +
+                "tua biblioteca.")
+            .setPositiveButton("Collega") { _, _ -> link(server, key) }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     override fun onResume() {
@@ -75,6 +102,8 @@ class MenuActivity : Activity() {
             card.addView(ui.button("Aggiorna alla ${o.version}") { Updater.start(this, o) }, ui.lp(top = 12, bottom = 6))
         }
 
+        shared(body)
+
         val catalog = ui.card(body, "Catalogo")
         ui.menuRow(catalog, "Aggiungi un libro a mano", "Senza codice a barre né foto", R.drawable.ic_add) {
             BookActivity.openNew(this, isbn = "", info = null)
@@ -113,6 +142,95 @@ class MenuActivity : Activity() {
             divider = true) { share() }
         ui.menuRow(app, "Informazioni", "Da dove arrivano i dati, dove resta il catalogo", R.drawable.ic_info,
             divider = true) { about() }
+    }
+
+    /** La scheda del catalogo comune: collegare, sincronizzare, i numeri doppi, scollegare. */
+    private fun shared(body: android.widget.LinearLayout) {
+        val card = ui.card(body, "Catalogo comune")
+        if (!Sync.linked(this)) {
+            ui.menuRow(card, "Collega al catalogo comune", "Il catalogo sul NAS, condiviso fra i telefoni",
+                R.drawable.ic_cloud) { linkDialog() }
+            return
+        }
+        val error = Sync.lastError(this)
+        val last = Sync.last(this)
+        val status = when {
+            Sync.busy() -> "Sincronizzo…"
+            error.isNotEmpty() -> error
+            last == 0L -> "Non ancora sincronizzato"
+            else -> "Sincronizzato " + SimpleDateFormat("d/M 'alle' HH:mm", Locale.ITALIAN).format(Date(last))
+        }
+        val who = Sync.name(this).ifEmpty { "Collegato" }
+        ui.menuRow(card, "$who · sincronizza ora", status, R.drawable.ic_cloud,
+            subtitleColor = ui.color(if (error.isNotEmpty() && !Sync.busy()) R.color.badge else R.color.muted)) { syncNow() }
+        val clashes = Sync.clashes(this)
+        if (clashes.isNotEmpty()) {
+            ui.menuRow(card, "Numeri di inventario doppi", clashes.take(12).joinToString(", ") +
+                (if (clashes.size > 12) "…" else "") + ": cambia il numero a una delle copie", R.drawable.ic_book,
+                divider = true, subtitleColor = ui.color(R.color.warn))
+        }
+        ui.menuRow(card, "Scollega", Sync.server(this).removePrefix("https://"), R.drawable.ic_close, divider = true) {
+            AlertDialog.Builder(this)
+                .setTitle("Scollegare il catalogo comune?")
+                .setMessage("Il catalogo resta su questo telefono, ma non si sincronizza più con gli altri.")
+                .setPositiveButton("Scollega") { _, _ ->
+                    Sync.unlink(this)
+                    render()
+                }
+                .setNegativeButton("Annulla", null)
+                .show()
+        }
+    }
+
+    private fun syncNow() {
+        if (Sync.busy()) return
+        Sync.start(this) { result ->
+            if (isFinishing || isDestroyed) return@start
+            render()
+            val message = result.error ?: when {
+                result.sent == 0 && result.received == 0 -> "Già tutto sincronizzato"
+                else -> "Mandate ${result.sent} schede, ricevute ${result.received}"
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+        render()
+    }
+
+    private fun linkDialog() {
+        val box = ui.column().apply { setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0) }
+        box.addView(ui.text("Sul sito del catalogo comune (Telefoni › Aggiungi un telefono) ci sono l'indirizzo e la " +
+            "chiave di questo telefono. Più semplice: inquadra il QR del sito con la fotocamera.", 14f,
+            ui.color(R.color.muted)))
+        val server = ui.field(box, "Indirizzo", "", hint = "https://…ts.net:10000")
+        server.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        val key = ui.field(box, "Chiave", "")
+        key.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        AlertDialog.Builder(this)
+            .setTitle("Collega al catalogo comune")
+            .setView(box)
+            .setPositiveButton("Collega") { _, _ -> link(server.text.toString(), key.text.toString()) }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
+
+    /** Prova indirizzo e chiave e, se vanno, sincronizza subito: il catalogo del telefono va al NAS. */
+    private fun link(server: String, key: String) {
+        val wait = AlertDialog.Builder(this).setTitle("Collego il catalogo comune").setMessage("Un momento…")
+            .setCancelable(false).show()
+        io.execute {
+            val error = Sync.link(this, server, key)
+            runOnUiThread {
+                runCatching { wait.dismiss() }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (error != null) {
+                    AlertDialog.Builder(this).setTitle("Non collegato").setMessage(error)
+                        .setPositiveButton("OK", null).show()
+                } else {
+                    syncNow()
+                }
+                render()
+            }
+        }
     }
 
     private fun share() {
@@ -307,9 +425,12 @@ class MenuActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Biblioteca ${Updater.installed(this)}")
             .setMessage("Catalogo della biblioteca scolastica: il codice a barre si legge sul telefono, i dati dei " +
-                "libri arrivano da Google Books e Open Library.\n\nPer ora il catalogo è solo su questo telefono: " +
-                "esportalo ogni tanto come copia di sicurezza (Menu › Esporta il catalogo).\n\nPer installare l'app su " +
-                "un altro telefono: ${Updater.PAGE}")
+                "libri arrivano da Google Books e Open Library.\n\n" +
+                (if (Sync.linked(this)) "Il catalogo è su questo telefono e nel catalogo comune sul NAS, che lo " +
+                    "condivide con gli altri telefoni collegati." else "Il catalogo è solo su questo telefono: " +
+                    "collegalo al catalogo comune o esportalo ogni tanto come copia di sicurezza (Menu › Esporta " +
+                    "il catalogo).") +
+                "\n\nPer installare l'app su un altro telefono: ${Updater.PAGE}")
             .setPositiveButton("OK", null)
             .show()
     }
