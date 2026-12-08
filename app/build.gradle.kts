@@ -21,6 +21,11 @@ android {
         versionName = "1.$build"
         // la chiave di Google Books (segreto GOOGLE_BOOKS_KEY su GitHub): non è nel codice, che è pubblico
         buildConfigField("String", "BOOKS_KEY", "\"${System.getenv("GOOGLE_BOOKS_KEY") ?: ""}\"")
+        // solo i processori dei telefoni (arm64 e i vecchi a 32 bit): le librerie di ML Kit per x86 (emulatori,
+        // Chromebook) pesavano 35 MB su 68
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
