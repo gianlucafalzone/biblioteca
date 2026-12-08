@@ -13,7 +13,7 @@ collocazione.
   da un elenco, e **trama** breve, presa dalla descrizione dell'editore e accorciata a qualche frase.
 - **Raffica**: per catalogare uno scaffale intero. Ogni libro nuovo si salva subito con il prossimo numero di
   inventario e la collocazione scritta in basso. Se manca la rete, il libro resta «da completare» e si completa poi
-  dal menu.
+  dal menu dell'omino.
 - **Già in catalogo**: se il libro c'è già, l'app propone di aggiungere un'altra copia.
 - **Libri senza ISBN**: con la foto del frontespizio (la pagina interna col titolo) l'app legge il testo sul
   telefono e propone titolo, autore, editore e anno. Si correggono toccando le righe lette. Si apre da «Senza ISBN»
@@ -22,19 +22,22 @@ collocazione.
   Open Library. Corregge le lettere che l'OCR confonde («delia» → «della») e, se non trova niente, riprova togliendo
   una parola alla volta. Mostra i libri trovati, i più simili per primi, con la copertina: toccando quello giusto arrivano genere, trama e copertina. Editore e anno restano
   quelli letti, perché Google può avere un'altra edizione.
-- **Completa i dati da Google** (menu): richiede a Google i libri letti senza rete e quelli che hanno preso i dati
+- **Completa i dati da Google** (menu dell'omino): richiede a Google i libri letti senza rete e quelli che hanno preso i dati
   solo da Open Library perché quel giorno la quota era finita. Si ferma quando Google smette di rispondere e la volta
   dopo riparte da lì. I libri che Google non conosce sono segnati e non si richiedono.
 - **Catalogo** con ricerca per titolo, autore, editore, ISBN, numero di inventario e collocazione. I titoli sono in
   ordine senza l'articolo («Il nome della rosa» va sotto la N).
 - **Esportazione in CSV** per Excel, che serve anche come copia di sicurezza. **Importazione** da un CSV esportato
   dall'app o da un registro già fatto in Excel: le colonne si riconoscono dal nome.
+- **Menu dell'omino** (in alto a destra, come negli Effemeridi): aggiungere un libro a mano, completare i dati da
+  Google, numerazione dell'inventario, esportare e importare, versione, link per un altro telefono. Il pallino rosso
+  sull'omino dice che c'è un aggiornamento.
 
 Per ora il catalogo vive sul telefono. La sincronizzazione fra più telefoni (Firebase) arriverà dopo: ogni scheda
 ha già un identificativo unico, la data dell'ultima modifica e il segno di cancellazione che serviranno a
 sincronizzarla. Nel frattempo, se più telefoni catalogano insieme:
 
-1. date a ciascuno un punto di partenza diverso per l'inventario (menu › Numerazione: 1, 5001, 10001…);
+1. date a ciascuno un punto di partenza diverso per l'inventario (omino › Numerazione dell'inventario: 1, 5001, 10001…);
 2. dividetevi gli scaffali;
 3. unite il lavoro esportando da un telefono e importando sull'altro.
 
@@ -42,7 +45,8 @@ sincronizzarla. Nel frattempo, se più telefoni catalogano insieme:
 
 L'ultima versione si scarica da <https://github.com/gianlucafalzone/biblioteca/releases/latest>, file
 `biblioteca.apk`. La prima volta Android chiede di permettere l'installazione dal browser. Poi gli aggiornamenti si
-installano dall'app stessa.
+installano dall'app stessa: si scaricano con la barra che mostra i MB e la percentuale (e si può annullare), poi
+Android chiede solo «Installa».
 
 ## Come si costruisce
 

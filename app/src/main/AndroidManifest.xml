@@ -51,6 +51,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- il menu dell'omino -->
+        <activity
+            android:name=".MenuActivity"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

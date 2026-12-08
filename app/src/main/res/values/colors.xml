@@ -13,6 +13,8 @@
     <color name="warn">#B45309</color>
     <color name="error">#C2410C</color>
     <color name="ok">#16A34A</color>
+    <!-- il pallino rosso sull'omino e l'etichetta «Nuova» -->
+    <color name="badge">#E5484D</color>
     <!-- l'intestazione: il cielo di notte, come negli Effemeridi -->
     <color name="header_start">#0B1433</color>
     <color name="header_end">#3A4F9A</color>

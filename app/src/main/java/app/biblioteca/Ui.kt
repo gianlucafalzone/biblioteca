@@ -259,6 +259,22 @@ class Ui(val activity: Activity) {
         setOnClickListener { onClick() }
     }
 
+    /** L'omino del menu, col pallino rosso (da mostrare quando c'è un aggiornamento). */
+    fun menuButton(fg: Int, bg: Int?, onClick: () -> Unit): Pair<View, View> {
+        val box = FrameLayout(activity)
+        box.addView(iconButton(R.drawable.ic_person, fg, bg, onClick = onClick), FrameLayout.LayoutParams(dp(40), dp(40)))
+        val dot = View(activity).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color(R.color.badge))
+                setStroke(dp(2), color(R.color.card))
+            }
+            visibility = View.GONE
+        }
+        box.addView(dot, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END))
+        box.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        return Pair(box, dot)
+    }
 
     /** Un campo da scrivere con la sua etichetta sopra. */
     fun field(parent: LinearLayout, label: String, value: String, multiline: Boolean = false, number: Boolean = false,
